@@ -63,14 +63,42 @@
                 </span>
             </div>
 
-            <!-- Acciones rápidas en cabecera -->
+            <!-- Acciones rápidas y Perfil en cabecera -->
             <div class="flex items-center space-x-3">
-                <a href="{{ route('interacciones.create') }}" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
-                    <i class="fa-solid fa-phone-volume mr-1.5 text-brand-600"></i> Registrar Contacto
+                <a href="{{ route('interacciones.create') }}" class="hidden sm:inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
+                    <i class="fa-solid fa-phone-volume mr-1.5 text-brand-400"></i> Registrar Contacto
                 </a>
-                <a href="{{ route('prospectos.create') }}" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition">
+                <a href="{{ route('prospectos.create') }}" class="hidden sm:inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white shadow-sm transition">
                     <i class="fa-solid fa-user-plus mr-1.5"></i> Nuevo Prospecto
                 </a>
+
+                @auth
+                    <!-- Divisor -->
+                    <div class="h-6 w-px bg-slate-700 hidden sm:block"></div>
+
+                    <!-- Usuario conectado -->
+                    <div class="flex items-center space-x-2.5">
+                        <div class="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-bold text-brand-300">
+                            {{ substr(auth()->user()->nombre ?: auth()->user()->username, 0, 1) }}
+                        </div>
+                        <div class="hidden md:block text-left">
+                            <div class="text-xs font-bold text-white leading-tight">
+                                {{ auth()->user()->nombre_completo }}
+                            </div>
+                            <div class="text-[10px] text-brand-300 font-mono">
+                                {{ auth()->user()->rol?->name ?: 'Vendedor' }}
+                            </div>
+                        </div>
+
+                        <!-- Botón Cerrar Sesión -->
+                        <form method="POST" action="{{ route('logout') }}" class="inline">
+                            @csrf
+                            <button type="submit" class="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-slate-800 rounded-lg transition" title="Cerrar Sesión">
+                                <i class="fa-solid fa-right-from-bracket text-sm"></i>
+                            </button>
+                        </form>
+                    </div>
+                @endauth
             </div>
         </div>
     </header>
