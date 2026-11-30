@@ -72,6 +72,10 @@
                     <i class="fa-solid fa-user-plus mr-1.5"></i> Nuevo Prospecto
                 </a>
 
+                <a href="{{ url('presentacion.html') }}" target="_blank" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 hover:bg-amber-500/30 transition shadow-sm">
+                    <i class="fa-solid fa-chalkboard-user mr-1.5 text-amber-400"></i> Presentación
+                </a>
+
                 @auth
                     <!-- Divisor -->
                     <div class="h-6 w-px bg-slate-700 hidden sm:block"></div>

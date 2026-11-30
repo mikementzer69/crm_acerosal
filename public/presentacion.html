@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="es" class="h-full bg-slate-950 text-white">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presentación Ejecutiva - CRM Aceros</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            400: '#38bdf8',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            900: '#0c4a6e',
+                        },
+                        steel: {
+                            700: '#334155',
+                            800: '#1e293b',
+                            900: '#0f172a',
+                            950: '#020617',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- FontAwesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    <style>
+        [x-cloak] { display: none !important; }
+
+        /* Estilos para impresión y exportación directa a PDF (Ctrl + P) */
+        @media print {
+            body {
+                background-color: white !important;
+                color: #0f172a !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            .slide-container {
+                display: block !important;
+            }
+            .slide-page {
+                display: block !important;
+                page-break-after: always !important;
+                height: 100vh !important;
+                box-shadow: none !important;
+                border: 1px solid #e2e8f0 !important;
+                background-color: white !important;
+                color: #0f172a !important;
+            }
+            .print-dark-text {
+                color: #0f172a !important;
+            }
+            .print-card {
+                background-color: #f8fafc !important;
+                border-color: #cbd5e1 !important;
+                color: #0f172a !important;
+            }
+        }
+    </style>
+</head>
+<body class="h-full flex flex-col font-sans antialiased overflow-hidden select-none"
+      x-data="{
+          currentSlide: 1,
+          totalSlides: 10,
+          next() {
+              if (this.currentSlide < this.totalSlides) this.currentSlide++;
+          },
+          prev() {
+              if (this.currentSlide > 1) this.currentSlide--;
+          },
+          goTo(n) {
+              if (n >= 1 && n <= this.totalSlides) this.currentSlide = n;
+          },
+          toggleFullScreen() {
+              if (!document.fullscreenElement) {
+                  document.documentElement.requestFullscreen();
+              } else {
+                  if (document.exitFullscreen) {
+                      document.exitFullscreen();
+                  }
+              }
+          }
+      }"
+      @keydown.right.window="next()"
+      @keydown.space.window="next()"
+      @keydown.left.window="prev()"
+      @keydown.f.window="toggleFullScreen()">
+
+    <!-- Barra de Control Superior (No visible al imprimir) -->
+    <header class="no-print h-14 bg-slate-900/90 backdrop-blur border-b border-slate-800 px-6 flex items-center justify-between z-50">
+        <div class="flex items-center space-x-3">
+            <span class="w-8 h-8 rounded-lg bg-brand-600 flex items-center justify-center font-bold text-white shadow">
+                <i class="fa-solid fa-layer-group"></i>
+            </span>
+            <span class="font-bold text-sm text-slate-200">
+                CRM Comercial <span class="text-brand-400 font-normal">&bull; Aceros de El Salvador</span>
+            </span>
+        </div>
+
+        <!-- Navegación y Botones -->
+        <div class="flex items-center space-x-4">
+            <div class="text-xs font-mono text-slate-400 bg-slate-800 px-3 py-1 rounded-full border border-slate-700">
+                Diapositiva <strong class="text-brand-400" x-text="currentSlide"></strong> de <span x-text="totalSlides"></span>
+            </div>
+
+            <div class="flex items-center space-x-1">
+                <button @click="prev()" :disabled="currentSlide === 1" 
+                    class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg disabled:opacity-30 disabled:hover:bg-transparent transition" title="Anterior (Flecha izquierda)">
+                    <i class="fa-solid fa-chevron-left text-sm"></i>
+                </button>
+                <button @click="next()" :disabled="currentSlide === totalSlides" 
+                    class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg disabled:opacity-30 disabled:hover:bg-transparent transition" title="Siguiente (Espacio o Flecha derecha)">
+                    <i class="fa-solid fa-chevron-right text-sm"></i>
+                </button>
+            </div>
+
+            <button @click="toggleFullScreen()" class="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition" title="Pantalla Completa (F)">
+                <i class="fa-solid fa-expand text-sm"></i>
+            </button>
+
+            <button onclick="window.print()" class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Imprimir o Guardar como PDF">
+                <i class="fa-solid fa-print mr-1.5 text-brand-400"></i> PDF
+            </button>
+        </div>
+    </header>
+
+    <!-- Barra de Progreso de Diapositivas -->
+    <div class="no-print h-1 bg-slate-800 w-full">
+        <div class="h-full bg-brand-500 transition-all duration-300" :style="'width: ' + ((currentSlide / totalSlides) * 100) + '%'"></div>
+    </div>
+
+    <!-- Área Principal de la Presentación -->
+    <main class="flex-1 flex items-center justify-center p-4 sm:p-8 lg:p-12 overflow-y-auto">
+        <div class="max-w-5xl w-full">
+
+            <!-- SLIDE 1: PORTADA -->
+            <div x-show="currentSlide === 1" x-cloak class="slide-page bg-gradient-to-br from-slate-900 to-steel-900 border border-slate-800 p-8 sm:p-14 rounded-3xl shadow-2xl space-y-8 text-center sm:text-left relative overflow-hidden">
+                <div class="absolute -right-20 -bottom-20 w-96 h-96 bg-brand-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                <div class="inline-flex items-center px-3.5 py-1.5 rounded-full text-xs font-semibold bg-brand-950 text-brand-300 border border-brand-800 shadow">
+                    <i class="fa-solid fa-shield-halved mr-2 text-brand-400"></i> Integración Satélite ERP Acerosal
+                </div>
+
+                <div class="space-y-4">
+                    <h1 class="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight">
+                        CRM Comercial & Motor de Cierre de Ventas
+                    </h1>
+                    <p class="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
+                        Control total del ciclo comercial: desde la llamada inicial de un prospecto hasta la aprobación de la orden de despacho, garantizando cero ventas perdidas en el olvido.
+                    </p>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-6 border-t border-slate-800/80 text-left text-xs">
+                    <div class="p-4 rounded-xl bg-slate-800/50 border border-slate-700/60">
+                        <i class="fa-solid fa-bolt text-amber-400 text-base mb-2"></i>
+                        <div class="font-bold text-white">Cero Doble Digitación</div>
+                        <p class="text-slate-400 mt-0.5">Lee clientes, medidas y cotizaciones OD directamente del ERP.</p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-800/50 border border-slate-700/60">
+                        <i class="fa-solid fa-stopwatch text-brand-400 text-base mb-2"></i>
+                        <div class="font-bold text-white">Control Estricto de SLA</div>
+                        <p class="text-slate-400 mt-0.5">Alertas automáticas calculadas en días hábiles salvadoreños.</p>
+                    </div>
+                    <div class="p-4 rounded-xl bg-slate-800/50 border border-slate-700/60">
+                        <i class="fa-solid fa-boxes-packing text-emerald-400 text-base mb-2"></i>
+                        <div class="font-bold text-white">Inteligencia para Compras</div>
+                        <p class="text-slate-400 mt-0.5">Registro de demanda insatisfecha por falta de aceros especiales.</p>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-4 text-xs text-slate-500">
+                    <span>Aceros de El Salvador &bull; Dirección Comercial</span>
+                    <span>Presione <kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Espacio</kbd> para avanzar</span>
+                </div>
+            </div>
+
+            <!-- SLIDE 2: DASHBOARD GERENCIAL -->
+            <div x-show="currentSlide === 2" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-brand-600/20 text-brand-400 flex items-center justify-center text-lg border border-brand-500/30">
+                            <i class="fa-solid fa-chart-pie"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-brand-400">Módulo Ejecutivo</span>
+                            <h2 class="text-2xl font-black text-white">Dashboard Gerencial (KPIs en Tiempo Real)</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">01 / 08</span>
+                </div>
+
+                <p class="text-sm text-slate-300 leading-relaxed">
+                    Visión 360° para la toma de decisiones inmediata, unificando facturación del ERP y actividad del equipo de ventas.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm flex items-center">
+                            <i class="fa-solid fa-circle-check text-emerald-400 mr-2"></i> Ventas Cerradas vs. Metas
+                        </div>
+                        <p class="text-slate-400">
+                            Compara en tiempo real el monto facturado ($) en el ERP contra las cuotas mensuales establecidas para cada vendedora.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm flex items-center">
+                            <i class="fa-solid fa-arrow-trend-up text-purple-400 mr-2"></i> Tasa de Conversión Real
+                        </div>
+                        <p class="text-slate-400">
+                            Porcentaje exacto de cotizaciones que se aprueban para despacho frente a las que se pierden o descartan.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm flex items-center">
+                            <i class="fa-solid fa-stopwatch text-brand-400 mr-2"></i> Índice de Calidad de SLA
+                        </div>
+                        <p class="text-slate-400">
+                            Mide el porcentaje de cotizaciones que las vendedoras llaman dentro de los días hábiles acordados frente a las atrasadas.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm flex items-center">
+                            <i class="fa-solid fa-chart-simple text-rose-400 mr-2"></i> Auditoría de Pérdidas
+                        </div>
+                        <p class="text-slate-400">
+                            Gráfica con el desglose exacto de por qué no se cerraron ventas: Precio alto, Tiempos largos, Competencia o Falta de inventario.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 3: PROSPECTOS (LEADS) -->
+            <div x-show="currentSlide === 3" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-sky-600/20 text-sky-400 flex items-center justify-center text-lg border border-sky-500/30">
+                            <i class="fa-solid fa-users"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Pre-Venta Ágil</span>
+                            <h2 class="text-2xl font-black text-white">Prospectos (Leads Pre-Cotización)</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">02 / 08</span>
+                </div>
+
+                <div class="bg-amber-500/10 border border-amber-500/20 p-3.5 rounded-xl text-xs text-amber-300">
+                    <strong>Problema resuelto:</strong> El ERP exige NIT, NRC y giro para crear un cliente, lo que provocaba que las llamadas de consulta se anotaran en papel o se perdieran.
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">1. Ficha Ligera</div>
+                        <p class="text-slate-400">
+                            Captura inmediata con solo <strong>Nombre, Empresa y WhatsApp</strong>. Cero trabas fiscales hasta el momento de facturación.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">2. WhatsApp Directo</div>
+                        <p class="text-slate-400">
+                            Botón integrado para abrir chat de WhatsApp con un solo clic con saludo pre-redactado para enviar fichas técnicas.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">3. Promoción a ERP</div>
+                        <p class="text-slate-400">
+                            Al autorizar su primera compra, el botón <strong>"Convertir a Cliente ERP"</strong> pide los datos fiscales y genera el código oficial <code class="text-emerald-400 font-mono">CLI-J00X</code> sin duplicar datos.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 4: BITÁCORA DE CONTACTOS -->
+            <div x-show="currentSlide === 4" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center text-lg border border-emerald-500/30">
+                            <i class="fa-solid fa-clipboard-list"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Fuerza de Ventas</span>
+                            <h2 class="text-2xl font-black text-white">Bitácora de Contactos e Interacciones</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">03 / 08</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-3">
+                        <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-sm">
+                            <i class="fa-solid fa-gauge-high"></i>
+                        </div>
+                        <h3 class="font-bold text-white text-sm">Meta de 30 a 50 Contactos Diarios</h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            El sistema cuenta con un termómetro visual por vendedor que mide las llamadas entrantes, salientes, mensajes y visitas en calle realizadas cada día frente a la meta comercial.
+                        </p>
+                    </div>
+
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-3">
+                        <div class="w-8 h-8 rounded-lg bg-brand-500/20 text-brand-400 flex items-center justify-center font-bold text-sm">
+                            <i class="fa-solid fa-user-gear"></i>
+                        </div>
+                        <h3 class="font-bold text-white text-sm">Asignación Delegada (Oficina vs. Calle)</h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            Resuelve la dinámica operativa: cuando <strong>Julio Alfaro</strong> realiza visitas en calle, <strong>Karina o Rosmery</strong> pueden digitar la gestión en el sistema. El contacto se le acredita a Julio, manteniendo la trazabilidad de quién digitó.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 5: TALLERES ALIADOS -->
+            <div x-show="currentSlide === 5" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-rose-600/20 text-rose-400 flex items-center justify-center text-lg border border-rose-500/30">
+                            <i class="fa-solid fa-wrench"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-rose-400">Marketing & Alianzas</span>
+                            <h2 class="text-2xl font-black text-white">Red de Talleres Aliados</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">04 / 08</span>
+                </div>
+
+                <p class="text-sm text-slate-300 leading-relaxed">
+                    Estrategia comercial para captar compradores industriales recomendados directamente por talleres de torno, fresado y soldadura.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">Directorio de Afiliados</div>
+                        <p class="text-slate-400">
+                            Registro de talleres mecánicos por zona geográfica, propietario, teléfono y vendedor gestor de la alianza.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">Control de Material</div>
+                        <p class="text-slate-400">
+                            Auditoría de entrega de material promocional (calcomanías en fachada del taller, afiches y catálogos técnicos).
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">Trazabilidad de Ventas</div>
+                        <p class="text-slate-400">
+                            Permite ver con un clic cuántos clientes nuevos han comprado en Aceros referidos por cada taller aliado.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 6: COTIZACIONES OD-XXXXXX -->
+            <div x-show="currentSlide === 6" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-brand-600/20 text-brand-400 flex items-center justify-center text-lg border border-brand-500/30">
+                            <i class="fa-solid fa-file-invoice-dollar"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-brand-400">Operaciones Centrales</span>
+                            <h2 class="text-2xl font-black text-white">Extensión de Cotizaciones OD-XXXXXX</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">05 / 08</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <span class="text-xs font-bold uppercase text-emerald-400">1. Lectura Nativa del ERP</span>
+                        <h3 class="font-bold text-white text-sm">Conexión con Ordenes de Despacho</h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            Lee directamente del ERP los correlativos OD-, clientes, productos, medidas de corte, metros, libras y precios. Cuando se aprueba, se marca como Ganada / Despacho Aprobado.
+                        </p>
+                    </div>
+
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <span class="text-xs font-bold uppercase text-rose-400">2. Blindaje Comercial</span>
+                        <h3 class="font-bold text-white text-sm">Motivo Obligatorio de Pérdida</h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            Si una cotización en espera no se concreta, el sistema exige un motivo estandarizado obligatorio (Precio, Tiempo de entrega, Competencia, Falta de stock o Sin respuesta), con notas y opción de recontacto.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 7: TAREAS & CONTROL DE SLA -->
+            <div x-show="currentSlide === 7" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-amber-600/20 text-amber-400 flex items-center justify-center text-lg border border-amber-500/30">
+                            <i class="fa-solid fa-clock-rotate-left"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Automatización</span>
+                            <h2 class="text-2xl font-black text-white">Motor de Tareas y Control de SLA</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">06 / 08</span>
+                </div>
+
+                <p class="text-sm text-slate-300 leading-relaxed">
+                    Garantiza que toda cotización en espera mayor a $100 tenga una fecha límite real de seguimiento telefónico.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">Días Hábiles Reales</div>
+                        <p class="text-slate-400">
+                            El motor suma N días hábiles descontando automáticamente sábados, domingos y los <strong>14 asuetos oficiales de El Salvador</strong> precargados en la base de datos.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">Semáforo de Gestión</div>
+                        <p class="text-slate-400">
+                            Clasifica la agenda de las vendedoras en <strong>Vencidas (Rojo)</strong>, <strong>Para Hoy (Amarillo)</strong> y <strong>Próximos Días (Verde)</strong>.
+                        </p>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <div class="font-bold text-white text-sm">Auditoría de SLA</div>
+                        <p class="text-slate-400">
+                            Al completar la llamada, el sistema valida automáticamente si se atendió a tiempo o con atraso, alimentando el KPI de calidad gerencial.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 8: DEMANDA SIN STOCK -->
+            <div x-show="currentSlide === 8" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-purple-600/20 text-purple-400 flex items-center justify-center text-lg border border-purple-500/30">
+                            <i class="fa-solid fa-boxes-packing"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-purple-400">Compras e Importaciones</span>
+                            <h2 class="text-2xl font-black text-white">Demanda Sin Stock (Ventas Perdidas por Inventario)</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">07 / 08</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <span class="text-xs font-bold uppercase text-amber-400">1. Para el Departamento de Compras</span>
+                        <h3 class="font-bold text-white text-sm">Inteligencia de Abastecimiento</h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            Registra con precisión qué acero especial y qué medida solicitó el cliente y no había en bodega (ej. <em>Bohler K-110 redondo 2", 4140 bonificado 3", lámina AR400</em>). Genera el ranking de qué materiales se deben importar.
+                        </p>
+                    </div>
+
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-2">
+                        <span class="text-xs font-bold uppercase text-emerald-400">2. Para el Vendedor</span>
+                        <h3 class="font-bold text-white text-sm">Alerta Automática de Recontacto</h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            Cuando compras cambia el estado a <strong>"Disponible en Bodega"</strong>, el CRM genera en el instante una tarea al vendedor que recibió la llamada para que se comunique con el cliente y cierre la venta.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 9: METAS Y AUTOMATIZACIONES -->
+            <div x-show="currentSlide === 9" x-cloak class="slide-page bg-slate-900 border border-slate-800 p-8 sm:p-12 rounded-3xl shadow-2xl space-y-6">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                    <div class="flex items-center space-x-3">
+                        <span class="w-10 h-10 rounded-xl bg-brand-600/20 text-brand-400 flex items-center justify-center text-lg border border-brand-500/30">
+                            <i class="fa-solid fa-bullseye"></i>
+                        </span>
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-brand-400">Gestión & Automatizaciones</span>
+                            <h2 class="text-2xl font-black text-white">Metas Comerciales y Tareas Programadas</h2>
+                        </div>
+                    </div>
+                    <span class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 font-mono">08 / 08</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-3">
+                        <h3 class="font-bold text-white text-sm flex items-center">
+                            <i class="fa-solid fa-sliders text-brand-400 mr-2"></i> Configuración de Metas Mensuales
+                        </h3>
+                        <p class="text-slate-400 leading-relaxed">
+                            Permite a gerencia definir mes a mes las metas individuales de cada vendedor: número de contactos diarios requeridos (30–50) y cuota de facturación cerrada en USD.
+                        </p>
+                    </div>
+
+                    <div class="p-5 rounded-2xl bg-slate-800/60 border border-slate-700 space-y-3">
+                        <h3 class="font-bold text-white text-sm flex items-center">
+                            <i class="fa-solid fa-robot text-emerald-400 mr-2"></i> Tareas Programadas (Cron Jobs)
+                        </h3>
+                        <ul class="text-slate-400 space-y-1.5">
+                            <li><strong class="text-white">7:00 a. m.:</strong> Alerta matutina a cada vendedor con cotizaciones vencidas y las que tocan hoy.</li>
+                            <li><strong class="text-white">Cada hora:</strong> Detección de cotizaciones mayores a $100 creadas en el ERP para generar su tarea de seguimiento.</li>
+                            <li><strong class="text-white">6:00 p. m.:</strong> Corte diario para gerencia con resumen de llamadas, ventas cerradas y demanda sin stock.</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SLIDE 10: CONCLUSIÓN / VALOR AGREGADO -->
+            <div x-show="currentSlide === 10" x-cloak class="slide-page bg-gradient-to-br from-slate-900 to-steel-950 border border-slate-800 p-8 sm:p-14 rounded-3xl shadow-2xl space-y-8 text-center relative overflow-hidden">
+                <div class="w-16 h-16 rounded-2xl bg-brand-600/20 text-brand-400 flex items-center justify-center text-3xl mx-auto border border-brand-500/30">
+                    <i class="fa-solid fa-handshake"></i>
+                </div>
+
+                <div class="space-y-4 max-w-2xl mx-auto">
+                    <h2 class="text-3xl sm:text-4xl font-black text-white tracking-tight">
+                        El Valor Central de la Integración
+                    </h2>
+                    <blockquote class="text-lg sm:text-xl font-medium text-slate-200 italic leading-relaxed">
+                        "El ERP factura y despacha; el CRM se asegura de que ninguna llamada se pierda, ninguna cotización quede sin seguimiento y compras sepa con exactitud qué acero especial traer al país."
+                    </blockquote>
+                </div>
+
+                <div class="pt-6 border-t border-slate-800 flex flex-wrap items-center justify-center gap-4 text-xs font-semibold">
+                    <span class="px-3 py-1.5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-800">
+                        <i class="fa-solid fa-check mr-1.5"></i> Base ERP acerosal Compartida
+                    </span>
+                    <span class="px-3 py-1.5 rounded-full bg-brand-950 text-brand-300 border border-brand-800">
+                        <i class="fa-solid fa-check mr-1.5"></i> Cero Doble Digitación
+                    </span>
+                    <span class="px-3 py-1.5 rounded-full bg-purple-950 text-purple-300 border border-purple-800">
+                        <i class="fa-solid fa-check mr-1.5"></i> Autenticación y Perfiles Integrados
+                    </span>
+                </div>
+
+                <div class="pt-4 text-xs text-slate-500">
+                    <button @click="goTo(1)" class="text-brand-400 hover:underline font-bold">
+                        &larr; Volver al inicio de la presentación
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Mini Navegador Inferior (Dots) -->
+    <footer class="no-print h-14 bg-slate-900/90 border-t border-slate-800 px-6 flex items-center justify-center space-x-2 z-50">
+        <template x-for="i in totalSlides" :key="i">
+            <button @click="goTo(i)" 
+                class="h-2 rounded-full transition-all"
+                :class="currentSlide === i ? 'w-8 bg-brand-500' : 'w-2 bg-slate-700 hover:bg-slate-500'"
+                :title="'Ir a diapositiva ' + i">
+            </button>
+        </template>
+    </footer>
+
+</body>
+</html>
