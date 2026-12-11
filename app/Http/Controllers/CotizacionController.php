@@ -22,14 +22,19 @@ class CotizacionController extends Controller
     {
         $query = OrdenDespacho::with(['cliente', 'vendedor', 'detalles.producto', 'seguimientoCrm', 'tareas']);
 
-        // Búsqueda por número OD- o cliente
+        // Búsqueda por número OD-, cliente o vendedor
         if ($request->filled('search')) {
-            $search = $request->get('search');
+            $search = trim($request->get('search'));
             $query->where(function ($q) use ($search) {
                 $q->where('numero_orden', 'LIKE', "%{$search}%")
                   ->orWhereHas('cliente', function ($qc) use ($search) {
                       $qc->where('nombre', 'LIKE', "%{$search}%")
                          ->orWhere('codigo', 'LIKE', "%{$search}%");
+                  })
+                  ->orWhereHas('vendedor', function ($qv) use ($search) {
+                      $qv->where('nombre', 'LIKE', "%{$search}%")
+                         ->orWhere('apellidos', 'LIKE', "%{$search}%")
+                         ->orWhere('username', 'LIKE', "%{$search}%");
                   });
             });
         }
@@ -39,47 +44,73 @@ class CotizacionController extends Controller
             $query->where('id_usuario', $request->get('vendedor'));
         }
 
-        // Filtro por Estado CRM
+        // Filtro por Estado CRM / ERP
         if ($request->filled('estado_crm')) {
             $estadoCrm = $request->get('estado_crm');
-            if ($estadoCrm === 'PERDIDA') {
-                $query->whereHas('seguimientoCrm', function ($q) {
-                    $q->where('estado_crm', 'PERDIDA');
-                });
-            } elseif ($estadoCrm === 'GANADA') {
-                $query->where(function ($q) {
-                    $q->where('estado', 'FINALIZADA')
-                      ->orWhereHas('seguimientoCrm', function ($qs) {
-                          $qs->where('estado_crm', 'GANADA');
+            if ($estadoCrm === 'ANULADA') {
+                $query->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) = 'ANULADA'");
+            } elseif ($estadoCrm === 'PERDIDA') {
+                $query->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) != 'ANULADA'")
+                      ->whereHas('seguimientoCrm', function ($q) {
+                          $q->where('estado_crm', 'PERDIDA');
                       });
-                });
+            } elseif ($estadoCrm === 'GANADA') {
+                $query->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) != 'ANULADA'")
+                      ->where(function ($q) {
+                          $q->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) IN ('FINALIZADA', 'DESPACHADA', 'FACTURADA')")
+                            ->orWhereHas('seguimientoCrm', function ($qs) {
+                                $qs->where('estado_crm', 'GANADA');
+                            });
+                      });
             } elseif ($estadoCrm === 'EN_ESPERA') {
-                $query->where(function ($q) {
-                    $q->whereIn('estado', ['COTIZACION', 'ESPERA', 'BORRADOR'])
+                $query->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) IN ('COTIZACION', 'ESPERA', 'BORRADOR')")
                       ->where(function ($q2) {
                           $q2->whereDoesntHave('seguimientoCrm')
                              ->orWhereHas('seguimientoCrm', function ($qs) {
                                  $qs->where('estado_crm', 'EN_ESPERA');
                              });
                       });
-                });
             }
         }
 
-        $cotizaciones = $query->orderBy('fecha', 'desc')->paginate(15)->withQueryString();
+        // Ordenar por últimas ingresadas (id_orden_despacho DESC, igual que en el ERP) para que las órdenes nuevas aparezcan siempre arriba
+        $orden = $request->get('orden', 'recientes');
+        if ($orden === 'fecha_desc') {
+            $query->orderByDesc('fecha')->orderByDesc('id_orden_despacho');
+        } elseif ($orden === 'antiguas') {
+            $query->orderBy('id_orden_despacho', 'asc');
+        } else {
+            $query->orderByDesc('id_orden_despacho');
+        }
+
+        $perPage = in_array((int) $request->get('per_page', 15), [15, 25, 50, 100], true)
+            ? (int) $request->get('per_page', 15)
+            : 15;
+
+        $cotizaciones = $query->paginate($perPage)->withQueryString();
 
         // Métricas de cotizaciones
         $stats = [
             'total' => OrdenDespacho::count(),
-            'en_espera' => OrdenDespacho::whereIn('estado', ['COTIZACION', 'ESPERA', 'BORRADOR'])
+            'en_espera' => OrdenDespacho::whereRaw("UPPER(TRIM(COALESCE(estado, ''))) IN ('COTIZACION', 'ESPERA', 'BORRADOR')")
                 ->where(function ($q) {
                     $q->whereDoesntHave('seguimientoCrm')
                       ->orWhereHas('seguimientoCrm', function ($qs) {
                           $qs->where('estado_crm', 'EN_ESPERA');
                       });
                 })->count(),
-            'ganadas' => OrdenDespacho::where('estado', 'FINALIZADA')->count(),
-            'perdidas' => CrmCotizacionSeguimiento::where('estado_crm', 'PERDIDA')->count(),
+            'ganadas' => OrdenDespacho::whereRaw("UPPER(TRIM(COALESCE(estado, ''))) != 'ANULADA'")
+                ->where(function ($q) {
+                    $q->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) IN ('FINALIZADA', 'DESPACHADA', 'FACTURADA')")
+                      ->orWhereHas('seguimientoCrm', function ($qs) {
+                          $qs->where('estado_crm', 'GANADA');
+                      });
+                })->count(),
+            'perdidas' => OrdenDespacho::whereRaw("UPPER(TRIM(COALESCE(estado, ''))) != 'ANULADA'")
+                ->whereHas('seguimientoCrm', function ($qs) {
+                    $qs->where('estado_crm', 'PERDIDA');
+                })->count(),
+            'anuladas' => OrdenDespacho::whereRaw("UPPER(TRIM(COALESCE(estado, ''))) = 'ANULADA'")->count(),
             'demandas_stock' => CrmDemandaInsatisfecha::count(),
         ];
 

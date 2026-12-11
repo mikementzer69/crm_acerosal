@@ -25,9 +25,10 @@ class DashboardController extends Controller
         $anio = (int) $request->get('anio', Carbon::now()->year);
         $hoy = Carbon::today()->toDateString();
 
-        // 1. Métricas Globales de Cotizaciones (Cierre y Conversión)
+        // 1. Métricas Globales de Cotizaciones (Cierre y Conversión, excluyendo órdenes anuladas)
         $cotizacionesMes = OrdenDespacho::whereYear('fecha', $anio)
             ->whereMonth('fecha', $mes)
+            ->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) != 'ANULADA'")
             ->with(['detalles', 'seguimientoCrm'])
             ->get();
 
@@ -36,11 +37,11 @@ class DashboardController extends Controller
 
         // Ganadas vs Perdidas
         $ganadasConteo = $cotizacionesMes->filter(function ($c) {
-            return $c->estado === 'FINALIZADA' || ($c->seguimientoCrm && $c->seguimientoCrm->estado_crm === 'GANADA');
+            return $c->es_finalizada_erp || ($c->seguimientoCrm && $c->seguimientoCrm->estado_crm === 'GANADA');
         })->count();
 
         $montoGanado = $cotizacionesMes->filter(function ($c) {
-            return $c->estado === 'FINALIZADA' || ($c->seguimientoCrm && $c->seguimientoCrm->estado_crm === 'GANADA');
+            return $c->es_finalizada_erp || ($c->seguimientoCrm && $c->seguimientoCrm->estado_crm === 'GANADA');
         })->sum('total_sin_iva');
 
         $perdidasConteo = CrmCotizacionSeguimiento::where('estado_crm', 'PERDIDA')
@@ -106,7 +107,7 @@ class DashboardController extends Controller
 
             // Ventas cerradas por el vendedor en el mes
             $ventasVendedor = OrdenDespacho::where('id_usuario', $v->id_usuario)
-                ->where('estado', 'FINALIZADA')
+                ->whereRaw("UPPER(TRIM(COALESCE(estado, ''))) IN ('FINALIZADA', 'DESPACHADA', 'FACTURADA')")
                 ->whereYear('fecha', $anio)
                 ->whereMonth('fecha', $mes)
                 ->with('detalles')

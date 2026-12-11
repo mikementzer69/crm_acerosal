@@ -5,9 +5,10 @@
 @section('content')
 @php
     $seg = $cotizacion->seguimientoCrm;
-    $esPerdida = $seg && $seg->estado_crm === 'PERDIDA';
-    $esGanada = $cotizacion->estado === 'FINALIZADA' || ($seg && $seg->estado_crm === 'GANADA');
-    $enEspera = !$esPerdida && !$esGanada;
+    $esAnulada = $cotizacion->es_anulada;
+    $esPerdida = !$esAnulada && $seg && $seg->estado_crm === 'PERDIDA';
+    $esGanada = !$esAnulada && ($cotizacion->es_finalizada_erp || ($seg && $seg->estado_crm === 'GANADA'));
+    $enEspera = !$esAnulada && !$esPerdida && !$esGanada;
 @endphp
 
 <div class="space-y-6" x-data="{ modalPerdida: false, modalSeguimiento: false, modalDemanda: false }">
@@ -22,7 +23,11 @@
             </nav>
             <div class="flex items-center space-x-3">
                 <h1 class="text-2xl font-bold font-mono text-slate-900 tracking-tight">{{ $cotizacion->numero_orden }}</h1>
-                @if($esPerdida)
+                @if($esAnulada)
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700 border border-slate-300">
+                        <i class="fa-solid fa-ban mr-1 text-slate-600"></i> ANULADA EN ERP
+                    </span>
+                @elseif($esPerdida)
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
                         <i class="fa-solid fa-circle-xmark mr-1 text-rose-600"></i> NO CERRADA / PERDIDA ({{ $seg->motivo_perdida }})
                     </span>

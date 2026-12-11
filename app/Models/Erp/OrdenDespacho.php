@@ -53,8 +53,23 @@ class OrdenDespacho extends Model
         return (float) $this->detalles->sum('subtotal');
     }
 
-    public function getEsperaAttribute()
+    public function getEstadoNormalizadoAttribute(): string
     {
-        return in_array($this->estado, ['COTIZACION', 'ESPERA', 'BORRADOR']);
+        return strtoupper(trim((string) ($this->estado ?? '')));
+    }
+
+    public function getEsAnuladaAttribute(): bool
+    {
+        return $this->estado_normalizado === 'ANULADA';
+    }
+
+    public function getEsFinalizadaErpAttribute(): bool
+    {
+        return in_array($this->estado_normalizado, ['FINALIZADA', 'DESPACHADA', 'FACTURADA'], true);
+    }
+
+    public function getEsperaAttribute(): bool
+    {
+        return in_array($this->estado_normalizado, ['COTIZACION', 'ESPERA', 'BORRADOR'], true);
     }
 }
