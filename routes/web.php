@@ -10,6 +10,7 @@ use App\Http\Controllers\CotizacionController;
 use App\Http\Controllers\DemandaInsatisfechaController;
 use App\Http\Controllers\TareaSeguimientoController;
 use App\Http\Controllers\MetaVendedorController;
+use App\Http\Controllers\CalculadoraController;
 
 // 1. Rutas de Autenticación (Públicas)
 Route::get('login', [AuthController::class, 'showLoginForm'])->name('login');
@@ -35,6 +36,18 @@ Route::middleware('auth')->group(function () {
     Route::resource('prospectos', ProspectoController::class);
     Route::post('prospectos/{id}/convertir-cliente', [ProspectoController::class, 'convertirACliente'])
         ->name('prospectos.convertir');
+    Route::post('prospectos/{id}/calculos', [CalculadoraController::class, 'storeParaProspecto'])
+        ->name('prospectos.calculos.store');
+
+    // Mini-Calculadora / Pre-Cotizador CRM integrado con catálogo ERP
+    Route::get('calculadora/productos-por-familia/{idFamilia}', [CalculadoraController::class, 'productosPorFamilia'])
+        ->name('calculadora.productos');
+    Route::post('calculadora/{id}/seguimiento', [CalculadoraController::class, 'programarSeguimiento'])
+        ->name('calculadora.seguimiento');
+    Route::get('calculadora/{id}/disponibilidad-od', [CalculadoraController::class, 'disponibilidadParaCotizacion'])
+        ->name('calculadora.disponibilidad');
+    Route::post('calculadora/{id}/generar-cotizacion', [CalculadoraController::class, 'generarCotizacionFormal'])
+        ->name('calculadora.generar-cotizacion');
 
     // Bitácora de Interacciones (Llamadas, WhatsApp y Visitas Diarias)
     Route::resource('interacciones', InteraccionController::class)->only(['index', 'create', 'store']);

@@ -3,14 +3,18 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Models\Crm\CrmCalculo;
 use App\Models\Crm\CrmProspecto;
 use App\Models\Crm\CrmInteraccion;
 use App\Models\Crm\CrmTallerAliado;
+use App\Models\Crm\CrmTareaSeguimiento;
 use App\Models\Erp\UsuarioErp;
 use App\Models\Erp\Cliente;
 use App\Models\Erp\Departamento;
 use App\Models\Erp\Municipio;
 use App\Models\Erp\ClienteGiroNegocio;
+use App\Services\CalculoCrmService;
+use App\Services\SlaCalculatorService;
 use Illuminate\Support\Facades\DB;
 
 class ProspectoController extends Controller
@@ -63,28 +67,31 @@ class ProspectoController extends Controller
     }
 
     /**
-     * Formulario para nuevo prospecto ligero.
+     * Formulario para nuevo prospecto ligero + mini-calculadora integrada.
      */
     public function create()
     {
+        CalculoCrmService::ensureTablesExist();
+
         $vendedores = UsuarioErp::where('inactivo', 0)->orderBy('nombre')->get();
         $talleres = CrmTallerAliado::where('activo', 1)->orderBy('nombre_taller')->get();
+        $familias = CalculoCrmService::obtenerFamiliasActivas();
 
-        return view('prospectos.create', compact('vendedores', 'talleres'));
+        return view('prospectos.create', compact('vendedores', 'talleres', 'familias'));
     }
 
     /**
-     * Almacenar nuevo prospecto ligero y registrar su primer contacto.
+     * Almacenar nuevo prospecto ligero, contacto rápido y/o cálculo de materiales con seguimiento SLA.
      */
     public function store(Request $request)
     {
         $validated = $request->validate([
             'nombre' => 'required|string|max:150',
             'empresa' => 'nullable|string|max:150',
-            'telefono' => 'nullable|string|max:30',
-            'whatsapp' => 'nullable|string|max:30',
+            'telefono' => 'nullable|string|max:30|required_without:whatsapp',
+            'whatsapp' => 'nullable|string|max:30|required_without:telefono',
             'correo' => 'nullable|email|max:120',
-            'canal_adquisicion' => 'required|string|max:50',
+            'canal_adquisicion' => 'nullable|string|max:50',
             'id_taller_referente' => 'nullable|exists:crm_talleres_aliados,id',
             'id_usuario_asignado' => 'nullable|exists:usuarios,id_usuario',
             'acepta_boletin_tecnico' => 'nullable|boolean',
@@ -92,7 +99,31 @@ class ProspectoController extends Controller
             'primer_contacto_asunto' => 'nullable|string|max:150',
             'primer_contacto_detalle' => 'nullable|string',
             'primer_contacto_digitador' => 'nullable|exists:usuarios,id_usuario',
+            'accion_guardado' => 'nullable|string|max:40',
+            'calculo_items' => 'nullable|string',
+            'calculo_observaciones' => 'nullable|string|max:1000',
+            'calculo_motivo_precio' => 'nullable|string|max:50',
+            'crear_seguimiento_calculo' => 'nullable|boolean',
+            'dias_seguimiento_calculo' => 'nullable|integer|min:1|max:30',
+        ], [
+            'telefono.required_without' => 'Debe registrar al menos un número de WhatsApp o Teléfono del contacto.',
+            'whatsapp.required_without' => 'Debe registrar al menos un número de WhatsApp o Teléfono del contacto.',
         ]);
+
+        $itemsCalculo = [];
+        if (!empty($validated['calculo_items'])) {
+            $decoded = json_decode($validated['calculo_items'], true);
+            if (is_array($decoded)) {
+                $itemsCalculo = $decoded;
+            }
+        }
+
+        $idUsuarioLogueado = (int) (auth()->id() ?: 1);
+        $idCartera = (int) (!empty($validated['id_usuario_asignado']) ? $validated['id_usuario_asignado'] : $idUsuarioLogueado);
+        $idDigitador = (int) (!empty($validated['primer_contacto_digitador']) ? $validated['primer_contacto_digitador'] : $idUsuarioLogueado);
+        $canalAdq = !empty($validated['canal_adquisicion']) ? $validated['canal_adquisicion'] : 'WHATSAPP';
+        $canalBitacora = $canalAdq === 'VISITA' ? 'VISITA_CALLE' : ($canalAdq === 'LLAMADA' ? 'LLAMADA_ENTRANTE' : 'WHATSAPP');
+        $esGuardadoRapido = ($validated['accion_guardado'] ?? '') === 'contacto_rapido';
 
         DB::beginTransaction();
         try {
@@ -102,26 +133,92 @@ class ProspectoController extends Controller
                 'telefono' => $validated['telefono'] ?? null,
                 'whatsapp' => $validated['whatsapp'] ?? null,
                 'correo' => $validated['correo'] ?? null,
-                'canal_adquisicion' => $validated['canal_adquisicion'],
+                'canal_adquisicion' => $canalAdq,
                 'id_taller_referente' => $validated['id_taller_referente'] ?? null,
-                'id_usuario_asignado' => $validated['id_usuario_asignado'] ?? null,
+                'id_usuario_asignado' => $idCartera,
                 'acepta_boletin_tecnico' => $request->has('acepta_boletin_tecnico'),
                 'estado' => 'NUEVO',
                 'notas' => $validated['notas'] ?? null,
             ]);
 
-            // Si se agregó un detalle de primer contacto, registrarlo de una vez en la bitácora
-            if (!empty($validated['primer_contacto_detalle'])) {
+            $mensajeExito = "Prospecto {$prospecto->nombre} registrado correctamente.";
+
+            // Caso A: Viene con líneas calculadas en la Mini-Calculadora
+            if (!empty($itemsCalculo)) {
+                $crearSeg = $request->boolean('crear_seguimiento_calculo', true);
+                $diasSla = (int) ($validated['dias_seguimiento_calculo'] ?? 3);
+
+                $calculo = CalculoCrmService::crearCalculoParaProspecto(
+                    $prospecto,
+                    $itemsCalculo,
+                    $idCartera,
+                    $validated['calculo_observaciones'] ?? ($validated['primer_contacto_detalle'] ?? null),
+                    $validated['calculo_motivo_precio'] ?? null,
+                    $crearSeg,
+                    $diasSla,
+                    $canalBitacora,
+                    $idDigitador
+                );
+
+                $mensajeExito = "Prospecto {$prospecto->nombre} y cálculo [{$calculo->codigo}] por $"
+                    . number_format((float) $calculo->total_con_iva, 2) . ' guardados con éxito'
+                    . ($crearSeg ? ' + seguimiento SLA programado.' : '.');
+            }
+            // Caso B: Guardado rápido de datos básicos del contacto para darle seguimiento
+            elseif ($esGuardadoRapido) {
+                $diasSla = (int) ($validated['dias_seguimiento_calculo'] ?? 2);
+                $fechaSla = SlaCalculatorService::calcularFechaSla(now(), $diasSla);
+
                 CrmInteraccion::create([
                     'tipo_entidad' => 'PROSPECTO',
                     'id_entidad' => $prospecto->id,
-                    'id_usuario_cartera' => $validated['id_usuario_asignado'] ?? ($validated['primer_contacto_digitador'] ?? 1),
-                    'id_usuario_registro' => $validated['primer_contacto_digitador'] ?? ($validated['id_usuario_asignado'] ?? 1),
-                    'canal' => $validated['canal_adquisicion'] === 'VISITA' ? 'VISITA_CALLE' : ($validated['canal_adquisicion'] === 'LLAMADA' ? 'LLAMADA_ENTRANTE' : 'WHATSAPP'),
+                    'id_usuario_cartera' => $idCartera,
+                    'id_usuario_registro' => $idDigitador,
+                    'canal' => $canalBitacora,
+                    'asunto' => 'Captura rápida de contacto para seguimiento',
+                    'detalle' => !empty($validated['primer_contacto_detalle'])
+                        ? $validated['primer_contacto_detalle']
+                        : 'Contacto capturado desde registro rápido para dar seguimiento comercial y cotizar materiales.',
+                    'fecha_interaccion' => now(),
+                    'requiere_seguimiento' => true,
+                ]);
+
+                CrmTareaSeguimiento::create([
+                    'id_prospecto' => $prospecto->id,
+                    'id_usuario_asignado' => $idCartera,
+                    'id_usuario_delegado' => $idDigitador,
+                    'fecha_programada' => $fechaSla->toDateString(),
+                    'medio_contacto' => !empty($prospecto->whatsapp) ? 'WHATSAPP' : 'LLAMADA',
+                    'estado' => 'PENDIENTE',
+                    'notas' => 'Contactar al prospecto capturado en registro rápido para levantar requerimiento y medidas.',
+                ]);
+
+                $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
+                $mensajeExito = "Contacto {$prospecto->nombre} guardado rápidamente con tarea de seguimiento para el {$fechaSla->format('d/m/Y')}.";
+            }
+            // Caso C: Registro estándar con detalle opcional de primer contacto
+            elseif (!empty($validated['primer_contacto_detalle'])) {
+                CrmInteraccion::create([
+                    'tipo_entidad' => 'PROSPECTO',
+                    'id_entidad' => $prospecto->id,
+                    'id_usuario_cartera' => $idCartera,
+                    'id_usuario_registro' => $idDigitador,
+                    'canal' => $canalBitacora,
                     'asunto' => $validated['primer_contacto_asunto'] ?? 'Primer contacto / Solicitud de información',
                     'detalle' => $validated['primer_contacto_detalle'],
                     'fecha_interaccion' => now(),
                     'requiere_seguimiento' => true,
+                ]);
+
+                $fechaSla = SlaCalculatorService::calcularFechaSla(now(), 3);
+                CrmTareaSeguimiento::create([
+                    'id_prospecto' => $prospecto->id,
+                    'id_usuario_asignado' => $idCartera,
+                    'id_usuario_delegado' => $idDigitador,
+                    'fecha_programada' => $fechaSla->toDateString(),
+                    'medio_contacto' => !empty($prospecto->whatsapp) ? 'WHATSAPP' : 'LLAMADA',
+                    'estado' => 'PENDIENTE',
+                    'notas' => 'Dar seguimiento a solicitud inicial: ' . mb_substr($validated['primer_contacto_detalle'], 0, 180),
                 ]);
 
                 $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
@@ -130,7 +227,7 @@ class ProspectoController extends Controller
             DB::commit();
 
             return redirect()->route('prospectos.show', $prospecto->id)
-                ->with('success', "Prospecto {$prospecto->nombre} registrado correctamente.");
+                ->with('success', $mensajeExito);
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->withInput()->with('error', 'Error al guardar el prospecto: ' . $e->getMessage());
@@ -138,15 +235,22 @@ class ProspectoController extends Controller
     }
 
     /**
-     * Vista 360° del prospecto (información, bitácora y conversión).
+     * Vista 360° del prospecto (información, cálculos guardados, bitácora y conversión).
      */
     public function show($id)
     {
+        CalculoCrmService::ensureTablesExist();
+
         $prospecto = CrmProspecto::with([
             'vendedorAsignado',
             'tallerReferente',
             'clienteConvertido',
-            'tareas',
+            'tareas' => function ($q) {
+                $q->orderBy('fecha_programada', 'desc');
+            },
+            'calculos' => function ($q) {
+                $q->with(['detalles', 'vendedor', 'ordenDespacho'])->orderBy('created_at', 'desc');
+            },
             'interacciones' => function ($q) {
                 $q->with(['vendedorCartera', 'usuarioRegistro'])->orderBy('fecha_interaccion', 'desc');
             }
@@ -156,8 +260,9 @@ class ProspectoController extends Controller
         $talleres = CrmTallerAliado::where('activo', 1)->orderBy('nombre_taller')->get();
         $giros = ClienteGiroNegocio::orderBy('descripcion')->take(100)->get();
         $departamentos = Departamento::orderBy('depto_nombre')->get();
+        $familias = CalculoCrmService::obtenerFamiliasActivas();
 
-        return view('prospectos.show', compact('prospecto', 'vendedores', 'talleres', 'giros', 'departamentos'));
+        return view('prospectos.show', compact('prospecto', 'vendedores', 'talleres', 'giros', 'departamentos', 'familias'));
     }
 
     /**
@@ -282,6 +387,12 @@ class ProspectoController extends Controller
                 'estado' => 'CONVERTIDO',
                 'id_cliente_convertido' => $cliente->id_cliente,
             ]);
+
+            // Enlazar automáticamente todos los cálculos previos del prospecto con el nuevo Cliente ERP
+            CalculoCrmService::ensureTablesExist();
+            CrmCalculo::where('id_prospecto', $prospecto->id)
+                ->whereNull('id_cliente')
+                ->update(['id_cliente' => $cliente->id_cliente]);
 
             // Registrar la interacción de conversión en la bitácora
             CrmInteraccion::create([

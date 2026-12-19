@@ -54,4 +54,9 @@ class CrmProspecto extends Model
     {
         return $this->hasMany(CrmTareaSeguimiento::class, 'id_prospecto');
     }
+
+    public function calculos()
+    {
+        return $this->hasMany(CrmCalculo::class, 'id_prospecto');
+    }
 }
