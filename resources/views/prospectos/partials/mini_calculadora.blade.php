@@ -1,9 +1,14 @@
 @php
-    $familiasCatalogo = collect($familias ?? [])->map(function ($f) {
+    $empresasUnicas = collect($familias ?? [])->pluck('id_empresa')->filter()->unique()->count();
+    $familiasCatalogo = collect($familias ?? [])->map(function ($f) use ($empresasUnicas) {
         return [
             'id_familia' => (int) $f->id_familia,
+            'id_empresa' => (int) ($f->id_empresa ?? 1),
+            'empresa_nombre' => $empresasUnicas > 1 ? (string) ($f->empresa_nombre ?? '') : '',
             'codigo' => (string) ($f->codigo ?? ''),
             'nombre' => (string) $f->nombre,
+            'descripcion' => (string) ($f->descripcion ?? ''),
+            'detalle_color' => (string) ($f->detalle_color ?? ''),
             'ubicacion' => (string) ($f->ubicacion ?? ''),
             'precio_lista' => (float) ($f->precio_lista ?? 0),
             'precio_especial' => (float) ($f->precio_especial ?? 0),
@@ -17,10 +22,10 @@
         endpointProductosBase: '{{ url('calculadora/productos-por-familia') }}',
         oldItemsJson: @js(old('calculo_items', '[]'))
     })"
-    class="bg-white rounded-2xl border-2 border-brand-200 shadow-md overflow-hidden">
+    class="bg-white rounded-2xl border-2 border-brand-200 shadow-md overflow-visible">
 
     <!-- Cabecera de la Mini-Calculadora -->
-    <div class="bg-gradient-to-r from-steel-900 via-steel-800 to-brand-900 px-4 sm:px-6 py-4 text-white flex flex-wrap items-center justify-between gap-3">
+    <div class="bg-gradient-to-r from-steel-900 via-steel-800 to-brand-900 px-4 sm:px-6 py-4 text-white rounded-t-[14px] flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center space-x-3">
             <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shadow-sm shrink-0">
                 <i class="fa-solid fa-calculator text-lg"></i>
@@ -61,23 +66,127 @@
         <!-- PASO 1: Selección de Calidad, Tipo de Precio y Producto/Medida -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
-            <!-- Columna Calidad y Precio ERP -->
+            <!-- Columna 1: Buscador Interactivo de Calidad / Familia y Precio ERP -->
             <div class="lg:col-span-5 space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">
-                        1. Calidad / Familia <span class="text-rose-500">*</span>
-                    </label>
-                    <input type="text" x-model="filtroFamilia" placeholder="Filtrar calidad (ej. 4140, 1045, K-110, Inox)..."
-                        @keydown.enter.prevent
-                        class="w-full mb-1.5 py-1.5 px-2.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-brand-600">
+                <div class="relative" @click.outside="cerrarDropdownFamilia()">
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs font-bold text-slate-700">
+                            1. Calidad / Familia <span class="text-rose-500">*</span>
+                        </label>
+                        <span class="text-[11px] text-slate-400 font-mono"
+                              x-text="familiasFiltradas.length + ' calidad(es)'"></span>
+                    </div>
 
-                    <select x-model="idFamilia" @change="onCambioFamilia()"
-                        class="w-full py-2 px-3 text-sm rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600">
-                        <option value="">-- Seleccione Calidad --</option>
-                        <template x-for="f in familiasFiltradas" :key="f.id_familia">
-                            <option :value="String(f.id_familia)" x-text="f.nombre + (f.precio_lista > 0 ? ' ($' + f.precio_lista.toFixed(2) + '/lb)' : '')"></option>
+                    <!-- Caja de Búsqueda / Combobox Desplegable de Calidad -->
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 pointer-events-none">
+                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        </span>
+
+                        <input x-ref="inputBuscarFamilia"
+                            type="text"
+                            x-model="busquedaFamiliaTexto"
+                            @focus="abrirDropdownFamilia()"
+                            @click="abrirDropdownFamilia()"
+                            @input="onInputBusquedaFamilia()"
+                            @keydown.arrow-down.prevent="moverIndiceFamilia(1)"
+                            @keydown.arrow-up.prevent="moverIndiceFamilia(-1)"
+                            @keydown.enter.prevent="seleccionarFamiliaResaltada()"
+                            @keydown.escape.prevent="cerrarDropdownFamilia()"
+                            autocomplete="off"
+                            placeholder="Buscar calidad (ej. K-500, 4140, 1045, Inox)..."
+                            class="w-full pl-8 pr-14 py-2.5 text-sm rounded-lg border bg-white font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600 transition"
+                            :class="familiaActual ? 'border-brand-400 bg-brand-50/30' : 'border-slate-300'">
+
+                        <div class="absolute inset-y-0 right-0 flex items-center pr-2 gap-1">
+                            <button type="button"
+                                x-show="busquedaFamiliaTexto !== '' || idFamilia !== ''"
+                                @click.stop="limpiarFamilia()"
+                                class="p-1 text-slate-400 hover:text-rose-500 rounded transition"
+                                title="Limpiar búsqueda">
+                                <i class="fa-solid fa-circle-xmark text-xs"></i>
+                            </button>
+                            <button type="button"
+                                @click.stop="dropdownFamiliaAbierto ? cerrarDropdownFamilia() : abrirDropdownFamilia(true)"
+                                class="p-1 text-slate-400 hover:text-slate-700 rounded transition">
+                                <i class="fa-solid fa-chevron-down text-xs transition-transform"
+                                   :class="dropdownFamiliaAbierto ? 'rotate-180 text-brand-600' : ''"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Etiqueta de calidad seleccionada actualmente -->
+                    <div x-show="familiaActual && !dropdownFamiliaAbierto" x-cloak
+                         class="mt-1.5 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-brand-50 border border-brand-200 text-xs">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span x-show="familiaActual?.detalle_color"
+                                  class="w-3 h-3 rounded-full border border-slate-300 shrink-0"
+                                  :style="'background-color:' + (familiaActual?.detalle_color || '#0284c7')"></span>
+                            <span class="font-bold text-brand-900 truncate" x-text="familiaActual?.nombre"></span>
+                            <span x-show="familiaActual?.codigo && familiaActual?.codigo !== familiaActual?.nombre"
+                                  class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white text-slate-600 border border-slate-200"
+                                  x-text="familiaActual?.codigo"></span>
+                        </div>
+                        <span class="font-mono font-bold text-emerald-700 shrink-0"
+                              x-text="familiaActual?.precio_lista > 0 ? '$' + familiaActual.precio_lista.toFixed(2) + '/lb' : 'Sin precio'"></span>
+                    </div>
+
+                    <!-- Lista desplegable flotante con resultados en vivo -->
+                    <div x-show="dropdownFamiliaAbierto" x-cloak x-transition.opacity.duration.100ms
+                         class="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-64 overflow-y-auto divide-y divide-slate-100">
+
+                        <template x-if="familiasFiltradas.length === 0">
+                            <div class="p-4 text-center text-xs text-slate-500">
+                                <i class="fa-solid fa-magnifying-glass-minus text-slate-300 text-lg mb-1 block"></i>
+                                No se encontró ninguna calidad con "<span class="font-bold text-slate-700" x-text="busquedaFamiliaTexto"></span>".
+                            </div>
                         </template>
-                    </select>
+
+                        <template x-for="(f, idx) in familiasFiltradas" :key="f.id_familia">
+                            <button type="button"
+                                @click="elegirFamilia(f)"
+                                @mouseenter="indiceFamiliaResaltado = idx"
+                                class="w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 transition"
+                                :class="{
+                                    'bg-brand-600 text-white': indiceFamiliaResaltado === idx,
+                                    'bg-brand-50/70 text-slate-900': indiceFamiliaResaltado !== idx && String(idFamilia) === String(f.id_familia),
+                                    'hover:bg-slate-50 text-slate-800': indiceFamiliaResaltado !== idx && String(idFamilia) !== String(f.id_familia)
+                                }">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <span x-show="f.detalle_color"
+                                              class="w-2.5 h-2.5 rounded-full border border-white/60 shrink-0"
+                                              :style="'background-color:' + (f.detalle_color || '#0284c7')"></span>
+                                        <span class="font-bold truncate" x-text="f.nombre"></span>
+                                        <span x-show="f.codigo && f.codigo !== f.nombre"
+                                              class="font-mono text-[10px] px-1.5 py-0.5 rounded"
+                                              :class="indiceFamiliaResaltado === idx ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+                                              x-text="f.codigo"></span>
+                                        <span x-show="f.empresa_nombre"
+                                              class="text-[10px] px-1.5 py-0.5 rounded"
+                                              :class="indiceFamiliaResaltado === idx ? 'bg-amber-400/30 text-amber-100' : 'bg-amber-50 text-amber-800 border border-amber-200'"
+                                              x-text="f.empresa_nombre"></span>
+                                    </div>
+                                    <div x-show="f.descripcion"
+                                         class="text-[11px] truncate mt-0.5"
+                                         :class="indiceFamiliaResaltado === idx ? 'text-brand-100' : 'text-slate-500'"
+                                         x-text="f.descripcion"></div>
+                                </div>
+
+                                <div class="shrink-0 text-right font-mono">
+                                    <span x-show="f.precio_lista > 0"
+                                          class="px-2 py-0.5 rounded-full text-[11px] font-bold"
+                                          :class="indiceFamiliaResaltado === idx ? 'bg-white text-brand-700' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'"
+                                          x-text="'$' + f.precio_lista.toFixed(2) + '/lb'"></span>
+                                    <span x-show="f.precio_lista <= 0"
+                                          class="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                                          :class="indiceFamiliaResaltado === idx ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-400'">
+                                        S/Precio
+                                    </span>
+                                </div>
+                            </button>
+                        </template>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -110,7 +219,7 @@
                 </div>
             </div>
 
-            <!-- Columna Buscador de Medidas y Producto -->
+            <!-- Columna 2: Buscador Interactivo de Medidas y Producto -->
             <div class="lg:col-span-7 space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <label class="block text-xs font-bold text-slate-700">
@@ -120,33 +229,117 @@
                         <i class="fa-solid fa-spinner fa-spin"></i> Cargando catálogo...
                     </span>
                     <span x-show="!cargandoProductos && idFamilia" x-cloak class="text-[11px] text-slate-500 font-mono"
-                          x-text="productosFiltrados.length + ' medida(s) encontradas'"></span>
+                          x-text="productosFiltrados.length + ' medida(s) disponibles'"></span>
                 </div>
 
-                <!-- Filtros rápidos idénticos al cotizador del ERP (Código/Desc, mm, plg) -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input type="text" x-model="buscarCodigo" :disabled="!idFamilia" @keydown.enter.prevent
-                        placeholder="Código o descripción..."
-                        class="w-full py-1.5 px-2.5 text-xs rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-600">
+                <!-- Filtros rápidos de dimensión (mm / plg) + Buscador desplegable unificado -->
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-2.5 text-[10px] font-bold text-emerald-600 pointer-events-none">MM</span>
+                        <input type="text" x-model="buscarMm" :disabled="!idFamilia || cargandoProductos"
+                            @input="abrirDropdownProducto()"
+                            @focus="if(idFamilia) abrirDropdownProducto()"
+                            @keydown.enter.prevent="seleccionarProductoResaltado()"
+                            placeholder="Filtrar mm (ej. 25, 50)"
+                            class="w-full pl-9 pr-2.5 py-1.5 text-xs rounded-lg border border-emerald-300 bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
 
-                    <input type="text" x-model="buscarMm" :disabled="!idFamilia" @keydown.enter.prevent
-                        placeholder="Busca mm (ej. 25, 50)"
-                        class="w-full py-1.5 px-2.5 text-xs rounded-lg border border-emerald-300 bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">
-
-                    <input type="text" x-model="buscarPlg" :disabled="!idFamilia" @keydown.enter.prevent
-                        placeholder="Busca plg (ej. 1, 1 1/2, 2)"
-                        class="w-full py-1.5 px-2.5 text-xs rounded-lg border border-amber-300 bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-2.5 text-[10px] font-bold text-amber-600 pointer-events-none">PLG</span>
+                        <input type="text" x-model="buscarPlg" :disabled="!idFamilia || cargandoProductos"
+                            @input="abrirDropdownProducto()"
+                            @focus="if(idFamilia) abrirDropdownProducto()"
+                            @keydown.enter.prevent="seleccionarProductoResaltado()"
+                            placeholder="Filtrar plg (ej. 1, 1 1/2, 2)"
+                            class="w-full pl-10 pr-2.5 py-1.5 text-xs rounded-lg border border-amber-300 bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500">
+                    </div>
                 </div>
 
-                <div>
-                    <select x-model="idProducto" :disabled="!idFamilia || cargandoProductos" @change="onCambioProducto()"
-                        class="w-full py-2 px-3 text-sm rounded-lg border border-slate-300 bg-white disabled:bg-slate-100 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600">
-                        <option value="" x-text="!idFamilia ? '-- Primero seleccione Calidad --' : '-- Seleccione medida / producto (' + productosFiltrados.length + ') --'"></option>
-                        <template x-for="item in productosFiltrados" :key="item.p.id_producto">
-                            <option :value="String(item.p.id_producto)"
-                                    x-text="item.textoMostrar + (item.tieneStock ? '  [Stock: ' + item.metrosReales.toFixed(2) + ' m]' : '  [SIN INVENTARIO]')"></option>
+                <!-- Combobox Desplegable de Producto -->
+                <div class="relative" @click.outside="cerrarDropdownProducto()">
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 pointer-events-none">
+                            <i class="fa-solid fa-magnifying-glass text-xs"></i>
+                        </span>
+
+                        <input x-ref="inputBuscarProducto"
+                            type="text"
+                            x-model="buscarCodigo"
+                            :disabled="!idFamilia || cargandoProductos"
+                            @focus="abrirDropdownProducto()"
+                            @click="abrirDropdownProducto()"
+                            @input="onInputBusquedaProducto()"
+                            @keydown.arrow-down.prevent="moverIndiceProducto(1)"
+                            @keydown.arrow-up.prevent="moverIndiceProducto(-1)"
+                            @keydown.enter.prevent="seleccionarProductoResaltado()"
+                            @keydown.escape.prevent="cerrarDropdownProducto()"
+                            autocomplete="off"
+                            :placeholder="!idFamilia ? '-- Primero seleccione Calidad --' : 'Buscar y seleccionar medida, código o descripción...'"
+                            class="w-full pl-8 pr-14 py-2.5 text-sm rounded-lg border bg-white disabled:bg-slate-100 font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-brand-600 transition"
+                            :class="productoSeleccionado ? 'border-brand-400 bg-brand-50/30 font-semibold' : 'border-slate-300'">
+
+                        <div class="absolute inset-y-0 right-0 flex items-center pr-2 gap-1" x-show="idFamilia && !cargandoProductos">
+                            <button type="button"
+                                x-show="buscarCodigo !== '' || idProducto !== '' || buscarMm !== '' || buscarPlg !== ''"
+                                @click.stop="limpiarProducto()"
+                                class="p-1 text-slate-400 hover:text-rose-500 rounded transition"
+                                title="Limpiar medida">
+                                <i class="fa-solid fa-circle-xmark text-xs"></i>
+                            </button>
+                            <button type="button"
+                                @click.stop="dropdownProductoAbierto ? cerrarDropdownProducto() : abrirDropdownProducto(true)"
+                                class="p-1 text-slate-400 hover:text-slate-700 rounded transition">
+                                <i class="fa-solid fa-chevron-down text-xs transition-transform"
+                                   :class="dropdownProductoAbierto ? 'rotate-180 text-brand-600' : ''"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Lista desplegable flotante de Productos / Medidas con badges de stock -->
+                    <div x-show="dropdownProductoAbierto && idFamilia && !cargandoProductos" x-cloak x-transition.opacity.duration.100ms
+                         class="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-2xl z-40 max-h-64 overflow-y-auto divide-y divide-slate-100">
+
+                        <template x-if="productosFiltrados.length === 0">
+                            <div class="p-4 text-center text-xs text-slate-500">
+                                <i class="fa-solid fa-box-open text-slate-300 text-lg mb-1 block"></i>
+                                No se encontraron medidas con los filtros actuales.
+                            </div>
                         </template>
-                    </select>
+
+                        <template x-for="(item, idx) in productosFiltrados" :key="item.p.id_producto">
+                            <button type="button"
+                                @click="elegirProducto(item)"
+                                @mouseenter="indiceProductoResaltado = idx"
+                                class="w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 transition"
+                                :class="{
+                                    'bg-brand-600 text-white': indiceProductoResaltado === idx,
+                                    'bg-brand-50/70 text-slate-900': indiceProductoResaltado !== idx && String(idProducto) === String(item.p.id_producto),
+                                    'hover:bg-slate-50 text-slate-800': indiceProductoResaltado !== idx && String(idProducto) !== String(item.p.id_producto)
+                                }">
+                                <div class="min-w-0 flex-1">
+                                    <div class="font-bold truncate" x-text="item.textoMostrar"></div>
+                                    <div class="text-[11px] truncate flex items-center gap-2 mt-0.5"
+                                         :class="indiceProductoResaltado === idx ? 'text-brand-100' : 'text-slate-500'">
+                                        <span x-show="item.p.codigo" class="font-mono" x-text="'Cód: ' + item.p.codigo"></span>
+                                        <span x-show="item.p.descripcion" x-text="item.p.descripcion"></span>
+                                        <span x-show="item.p.nombre_ubicacion" x-text="'· ' + item.p.nombre_ubicacion"></span>
+                                    </div>
+                                </div>
+
+                                <div class="shrink-0">
+                                    <span x-show="item.tieneStock"
+                                          class="px-2 py-0.5 rounded-full text-[10px] font-bold font-mono"
+                                          :class="indiceProductoResaltado === idx ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'"
+                                          x-text="'Stock: ' + item.metrosReales.toFixed(2) + ' m'"></span>
+                                    <span x-show="!item.tieneStock"
+                                          class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                                          :class="indiceProductoResaltado === idx ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-700 border border-rose-200'">
+                                        SIN INVENTARIO
+                                    </span>
+                                </div>
+                            </button>
+                        </template>
+                    </div>
                 </div>
 
                 <!-- Ficha rápida de stock y ubicación del producto seleccionado -->
@@ -201,7 +394,7 @@
                         Largo por corte (Conversor) <span class="text-rose-400">*</span>
                     </label>
                     <div class="flex items-center gap-2">
-                        <input type="number" min="0" step="any" x-model="valorEntrada" @keydown.enter.prevent="agregarLinea()"
+                        <input x-ref="inputValorEntrada" type="number" min="0" step="any" x-model="valorEntrada" @keydown.enter.prevent="agregarLinea()"
                             placeholder="Ej: 1.50"
                             class="w-full py-2 px-3 text-sm font-mono font-bold rounded-lg bg-slate-800 border border-brand-500 text-emerald-300 focus:outline-none focus:ring-2 focus:ring-brand-400">
 
@@ -299,7 +492,7 @@
             <!-- Estado vacío -->
             <div x-show="items.length === 0" class="rounded-xl border-2 border-dashed border-slate-200 p-6 text-center text-xs text-slate-400">
                 <i class="fa-solid fa-layer-group text-2xl text-slate-300 mb-2 block"></i>
-                Seleccione Calidad, Medida y Largo arriba y presione <strong>Agregar</strong> para armar la pre-cotización.
+                Busque Calidad, seleccione Medida e ingrese Largo arriba y presione <strong>Agregar</strong> para armar la pre-cotización.
             </div>
 
             <!-- VISTA ESCRITORIO (md:block): Tabla idéntica a Cotización del ERP -->
@@ -476,21 +669,38 @@
 @push('scripts')
 <script>
 document.addEventListener('alpine:init', () => {
+    const normalizarTexto = (str) => String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+
+    const compactarCodigo = (str) => normalizarTexto(str).replace(/[\s\-_./]+/g, '');
+
     Alpine.data('crmMiniCalculadora', (config) => ({
         familias: config.familias || [],
         endpointProductosBase: config.endpointProductosBase,
 
-        filtroFamilia: '',
+        // Buscador desplegable de Calidad / Familia
+        busquedaFamiliaTexto: '',
+        dropdownFamiliaAbierto: false,
+        indiceFamiliaResaltado: 0,
+        editandoBusquedaFamilia: false,
         idFamilia: '',
+
         tipoPrecio: 'lista',
         motivoPrecio: '1',
         precioVentaSinIva: 0,
 
+        // Buscador desplegable de Productos / Medidas
         productosRaw: [],
         cargandoProductos: false,
         buscarCodigo: '',
         buscarMm: '',
         buscarPlg: '',
+        dropdownProductoAbierto: false,
+        indiceProductoResaltado: 0,
+        editandoBusquedaProducto: false,
         idProducto: '',
         medidaSolicitada: '',
 
@@ -520,37 +730,149 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        get familiasFiltradas() {
-            const q = this.filtroFamilia.toLowerCase().trim();
-            if (!q) return this.familias;
-            return this.familias.filter(f =>
-                f.nombre.toLowerCase().includes(q) || (f.codigo && f.codigo.toLowerCase().includes(q))
-            );
-        },
-
         get familiaActual() {
             if (!this.idFamilia) return null;
             return this.familias.find(f => String(f.id_familia) === String(this.idFamilia)) || null;
         },
 
+        get familiasFiltradas() {
+            // Si ya hay una familia seleccionada y el usuario solo abrió el desplegable sin escribir algo nuevo, mostrar todas
+            const qRaw = this.editandoBusquedaFamilia ? this.busquedaFamiliaTexto : '';
+            const q = normalizarTexto(qRaw);
+            if (!q) return this.familias;
+
+            const qCompacto = compactarCodigo(qRaw);
+            const tokensTodos = q.split(/\s+/).filter(Boolean);
+            const palabrasGenericas = ['acero', 'aceros', 'barra', 'barras', 'calidad', 'material', 'especial'];
+            const tokensEspecificos = tokensTodos.filter(t => !palabrasGenericas.includes(t));
+            const tokensBusqueda = tokensEspecificos.length > 0 ? tokensEspecificos : tokensTodos;
+
+            const resultados = [];
+            for (const f of this.familias) {
+                const textoCompleto = normalizarTexto(`${f.nombre} ${f.codigo} ${f.descripcion}`);
+                const textoCompacto = compactarCodigo(`${f.nombre} ${f.codigo} ${f.descripcion}`);
+                const nombreNorm = normalizarTexto(f.nombre);
+                const nombreCompacto = compactarCodigo(f.nombre);
+
+                let puntaje = 0;
+
+                if (nombreNorm === q || nombreCompacto === qCompacto) {
+                    puntaje = 100;
+                } else if (nombreNorm.startsWith(q) || (qCompacto.length >= 2 && nombreCompacto.startsWith(qCompacto))) {
+                    puntaje = 85;
+                } else if (textoCompleto.includes(q) || (qCompacto.length >= 2 && textoCompacto.includes(qCompacto))) {
+                    puntaje = 70;
+                } else {
+                    // Verificar coincidencia por tokens (ej. "ACERO K-500" encuentra "K-500", "K500" o "BOHLER K-500")
+                    const coincideTokens = tokensBusqueda.every(tok => {
+                        const tokComp = compactarCodigo(tok);
+                        return textoCompleto.includes(tok) || (tokComp.length >= 2 && textoCompacto.includes(tokComp));
+                    });
+                    if (coincideTokens) {
+                        puntaje = 55;
+                    }
+                }
+
+                if (puntaje > 0) {
+                    resultados.push({ f, puntaje });
+                }
+            }
+
+            resultados.sort((a, b) => b.puntaje - a.puntaje || a.f.nombre.localeCompare(b.f.nombre, 'es'));
+            return resultados.map(r => r.f);
+        },
+
+        abrirDropdownFamilia(forzarMostrarTodas = false) {
+            if (forzarMostrarTodas) {
+                this.editandoBusquedaFamilia = false;
+            }
+            this.dropdownFamiliaAbierto = true;
+            this.indiceFamiliaResaltado = 0;
+        },
+
+        cerrarDropdownFamilia() {
+            this.dropdownFamiliaAbierto = false;
+            this.editandoBusquedaFamilia = false;
+            if (this.familiaActual) {
+                this.busquedaFamiliaTexto = this.familiaActual.nombre;
+            }
+        },
+
+        onInputBusquedaFamilia() {
+            this.editandoBusquedaFamilia = true;
+            this.dropdownFamiliaAbierto = true;
+            this.indiceFamiliaResaltado = 0;
+            if (this.busquedaFamiliaTexto.trim() === '') {
+                this.idFamilia = '';
+                this.productosRaw = [];
+                this.idProducto = '';
+                this.buscarCodigo = '';
+                this.actualizarPrecioDesdeFamilia();
+            }
+        },
+
+        moverIndiceFamilia(delta) {
+            if (!this.dropdownFamiliaAbierto) {
+                this.abrirDropdownFamilia();
+                return;
+            }
+            const total = this.familiasFiltradas.length;
+            if (total === 0) return;
+            this.indiceFamiliaResaltado = (this.indiceFamiliaResaltado + delta + total) % total;
+        },
+
+        seleccionarFamiliaResaltada() {
+            if (!this.dropdownFamiliaAbierto) {
+                this.abrirDropdownFamilia();
+                return;
+            }
+            const lista = this.familiasFiltradas;
+            if (lista.length > 0) {
+                const idx = Math.min(this.indiceFamiliaResaltado, lista.length - 1);
+                this.elegirFamilia(lista[idx]);
+            }
+        },
+
+        elegirFamilia(fam) {
+            this.idFamilia = String(fam.id_familia);
+            this.busquedaFamiliaTexto = fam.nombre;
+            this.editandoBusquedaFamilia = false;
+            this.dropdownFamiliaAbierto = false;
+            this.onCambioFamilia();
+        },
+
+        limpiarFamilia() {
+            this.idFamilia = '';
+            this.busquedaFamiliaTexto = '';
+            this.editandoBusquedaFamilia = true;
+            this.productosRaw = [];
+            this.limpiarProducto(false);
+            this.actualizarPrecioDesdeFamilia();
+            this.dropdownFamiliaAbierto = true;
+            this.$nextTick(() => this.$refs.inputBuscarFamilia?.focus());
+        },
+
+        // --- BUSCADOR INTERACTIVO DE PRODUCTOS / MEDIDAS ---
         get productosFiltrados() {
-            const valMM = this.buscarMm.toLowerCase().trim();
-            const valPLG = this.buscarPlg.toLowerCase().trim();
-            const valCod = this.buscarCodigo.toLowerCase().trim();
+            const valMM = normalizarTexto(this.buscarMm);
+            const valPLG = normalizarTexto(this.buscarPlg);
+            const valCodRaw = this.editandoBusquedaProducto ? this.buscarCodigo : '';
+            const valCod = normalizarTexto(valCodRaw);
+            const valCodComp = compactarCodigo(valCodRaw);
 
             const cleanMM = valMM.replace(/\s*mm/gi, '').trim();
             const cleanPLG = valPLG.replace(/\s*(plg|pulg|")/gi, '').trim();
 
             const filtrados = this.productosRaw.filter(p => {
-                const strMM = String(p.milimetros || '').toLowerCase();
+                const strMM = normalizarTexto(p.milimetros);
                 const matchMM = valMM === '' || strMM.includes(valMM) || (cleanMM !== '' && strMM.includes(cleanMM));
 
-                const strPLG = String(p.pulgadas || '').toLowerCase();
+                const strPLG = normalizarTexto(p.pulgadas);
                 const matchPLG = valPLG === '' || strPLG.includes(valPLG) || (cleanPLG !== '' && strPLG.includes(cleanPLG));
 
-                const strCod = String(p.codigo || '').toLowerCase();
-                const strDesc = String(p.descripcion || '').toLowerCase();
-                const matchCod = valCod === '' || strCod.includes(valCod) || strDesc.includes(valCod);
+                const textoProd = normalizarTexto(`${p.codigo || ''} ${p.descripcion || ''} ${p.milimetros || ''} ${p.pulgadas || ''}`);
+                const textoProdComp = compactarCodigo(`${p.codigo || ''} ${p.descripcion || ''} ${p.milimetros || ''} ${p.pulgadas || ''}`);
+                const matchCod = valCod === '' || textoProd.includes(valCod) || (valCodComp.length >= 2 && textoProdComp.includes(valCodComp));
 
                 return matchMM && matchPLG && matchCod;
             });
@@ -588,14 +910,99 @@ document.addEventListener('alpine:init', () => {
 
         get productoSeleccionado() {
             if (!this.idProducto) return null;
-            return this.productosFiltrados.find(x => String(x.p.id_producto) === String(this.idProducto))
-                || this.productosRaw.map(p => ({
-                    p,
-                    textoMostrar: p.descripcion || p.codigo || '',
-                    metrosReales: parseFloat(p.metros_disponibles) || parseFloat(p.stock_metros) || 0,
-                    tieneStock: (parseFloat(p.metros_disponibles) || 0) > 0 || (parseFloat(p.stock_metros) || 0) > 0
-                })).find(x => String(x.p.id_producto) === String(this.idProducto))
-                || null;
+            const enFiltrados = this.productosFiltrados.find(x => String(x.p.id_producto) === String(this.idProducto));
+            if (enFiltrados) return enFiltrados;
+
+            const raw = this.productosRaw.find(p => String(p.id_producto) === String(this.idProducto));
+            if (!raw) return null;
+
+            let mm = (raw.milimetros && String(raw.milimetros) !== '0')
+                ? (/mm/i.test(String(raw.milimetros)) ? String(raw.milimetros).trim() : String(raw.milimetros).trim() + ' mm')
+                : '';
+            let plg = (raw.pulgadas && String(raw.pulgadas) !== '-')
+                ? (/plg|pulg/i.test(String(raw.pulgadas)) ? String(raw.pulgadas).trim() : String(raw.pulgadas).trim() + ' plg')
+                : '';
+            const peso = raw.peso_lb_mts && parseFloat(raw.peso_lb_mts) > 0 ? Number(raw.peso_lb_mts) + ' lb/mts' : '';
+            const partes = [mm, plg, peso].filter(Boolean);
+            const metrosLotes = parseFloat(raw.metros_disponibles) || 0;
+            const stockMetros = parseFloat(raw.stock_metros) || 0;
+            return {
+                p: raw,
+                textoMostrar: partes.length > 0 ? partes.join(' | ') : (raw.descripcion || raw.codigo || ''),
+                metrosReales: metrosLotes > 0 ? metrosLotes : stockMetros,
+                tieneStock: (metrosLotes > 0 || stockMetros > 0 || (parseInt(raw.stock_actual) || 0) > 0)
+            };
+        },
+
+        abrirDropdownProducto(forzarMostrarTodos = false) {
+            if (!this.idFamilia || this.cargandoProductos) return;
+            if (forzarMostrarTodos) {
+                this.editandoBusquedaProducto = false;
+            }
+            this.dropdownProductoAbierto = true;
+            this.indiceProductoResaltado = 0;
+        },
+
+        cerrarDropdownProducto() {
+            this.dropdownProductoAbierto = false;
+            this.editandoBusquedaProducto = false;
+            if (this.productoSeleccionado) {
+                this.buscarCodigo = this.productoSeleccionado.textoMostrar;
+            }
+        },
+
+        onInputBusquedaProducto() {
+            this.editandoBusquedaProducto = true;
+            this.dropdownProductoAbierto = true;
+            this.indiceProductoResaltado = 0;
+            if (this.buscarCodigo.trim() === '') {
+                this.idProducto = '';
+            }
+        },
+
+        moverIndiceProducto(delta) {
+            if (!this.dropdownProductoAbierto) {
+                this.abrirDropdownProducto();
+                return;
+            }
+            const total = this.productosFiltrados.length;
+            if (total === 0) return;
+            this.indiceProductoResaltado = (this.indiceProductoResaltado + delta + total) % total;
+        },
+
+        seleccionarProductoResaltado() {
+            if (!this.dropdownProductoAbierto) {
+                this.abrirDropdownProducto();
+                return;
+            }
+            const lista = this.productosFiltrados;
+            if (lista.length > 0) {
+                const idx = Math.min(this.indiceProductoResaltado, lista.length - 1);
+                this.elegirProducto(lista[idx]);
+            }
+        },
+
+        elegirProducto(item) {
+            this.idProducto = String(item.p.id_producto);
+            this.buscarCodigo = item.textoMostrar;
+            this.editandoBusquedaProducto = false;
+            this.dropdownProductoAbierto = false;
+            this.onCambioProducto();
+            this.$nextTick(() => this.$refs.inputValorEntrada?.focus());
+        },
+
+        limpiarProducto(enfocar = true) {
+            this.idProducto = '';
+            this.buscarCodigo = '';
+            this.buscarMm = '';
+            this.buscarPlg = '';
+            this.editandoBusquedaProducto = true;
+            if (enfocar && this.idFamilia) {
+                this.dropdownProductoAbierto = true;
+                this.$nextTick(() => this.$refs.inputBuscarProducto?.focus());
+            } else {
+                this.dropdownProductoAbierto = false;
+            }
         },
 
         get medidaUnitariaMts() {
@@ -699,6 +1106,7 @@ document.addEventListener('alpine:init', () => {
             this.buscarPlg = '';
             this.idProducto = '';
             this.productosRaw = [];
+            this.dropdownProductoAbierto = false;
 
             this.actualizarPrecioDesdeFamilia();
 
@@ -712,6 +1120,11 @@ document.addEventListener('alpine:init', () => {
             .then(data => {
                 if (Array.isArray(data)) {
                     this.productosRaw = data;
+                    // Abrir automáticamente el buscador de medidas al cargar la calidad
+                    this.$nextTick(() => {
+                        this.abrirDropdownProducto(true);
+                        this.$refs.inputBuscarProducto?.focus();
+                    });
                 } else {
                     this.mostrarAlerta(data.error || 'No se pudieron cargar los productos de esta calidad.', 'error');
                 }
@@ -736,15 +1149,18 @@ document.addEventListener('alpine:init', () => {
             const largoUnit = this.medidaUnitariaMts;
 
             if (!fam) {
-                this.mostrarAlerta('Seleccione primero la Calidad del material.', 'error');
+                this.mostrarAlerta('Seleccione primero la Calidad del material en el buscador.', 'error');
+                this.$refs.inputBuscarFamilia?.focus();
                 return;
             }
             if (!sel) {
                 this.mostrarAlerta('Seleccione el Producto / Medida del catálogo.', 'error');
+                this.$refs.inputBuscarProducto?.focus();
                 return;
             }
             if (largoUnit <= 0) {
                 this.mostrarAlerta('Ingrese una medida / cantidad mayor a cero.', 'error');
+                this.$refs.inputValorEntrada?.focus();
                 return;
             }
             if (this.precioVentaSinIva <= 0) {

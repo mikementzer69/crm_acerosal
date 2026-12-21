@@ -76,22 +76,37 @@ class CalculoCrmService
     }
 
     /**
-     * Obtiene las calidades (familias) activas del ERP para la empresa del usuario autenticado.
+     * Obtiene todas las calidades (familias) activas del ERP para el buscador del CRM.
      */
     public static function obtenerFamiliasActivas()
     {
-        $idEmpresaUsuario = auth()->user()?->id_empresa;
-
-        $query = Familia::where('inactivo', 0)->orderBy('nombre');
-
-        if ($idEmpresaUsuario) {
-            $filtradas = (clone $query)->where('id_empresa', $idEmpresaUsuario)->get();
-            if ($filtradas->isNotEmpty()) {
-                return $filtradas;
-            }
+        try {
+            return DB::table('familias as f')
+                ->leftJoin('empresas as e', 'f.id_empresa', '=', 'e.id_empresa')
+                ->where(function ($q) {
+                    $q->where('f.inactivo', 0)->orWhereNull('f.inactivo');
+                })
+                ->select(
+                    'f.id_familia',
+                    'f.id_empresa',
+                    'f.codigo',
+                    'f.nombre',
+                    'f.descripcion',
+                    'f.detalle_color',
+                    'f.ubicacion',
+                    'f.precio_lista',
+                    'f.precio_especial',
+                    'f.precio_autorizado',
+                    'e.nombre as empresa_nombre'
+                )
+                ->orderBy('f.id_empresa', 'asc')
+                ->orderBy('f.nombre', 'asc')
+                ->get();
+        } catch (\Throwable $e) {
+            return Familia::where(function ($q) {
+                $q->where('inactivo', 0)->orWhereNull('inactivo');
+            })->orderBy('nombre')->get();
         }
-
-        return $query->get();
     }
 
     /**

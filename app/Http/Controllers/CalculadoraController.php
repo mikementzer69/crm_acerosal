@@ -28,7 +28,9 @@ class CalculadoraController extends Controller
 
             $lotesQuery = DB::table('lotes')
                 ->select('id_producto', DB::raw('SUM(cantidad_total_metros) as metros_lotes'))
-                ->where('eliminado', 0)
+                ->where(function ($q) {
+                    $q->where('eliminado', 0)->orWhereNull('eliminado');
+                })
                 ->where('cantidad_total_metros', '>', 0);
 
             if ($idEmpresa) {
@@ -43,7 +45,9 @@ class CalculadoraController extends Controller
                     $join->on('p.id_producto', '=', 'la.id_producto');
                 })
                 ->where('p.id_familia', $idFamilia)
-                ->where('p.eliminado', 0);
+                ->where(function ($q) {
+                    $q->where('p.eliminado', 0)->orWhereNull('p.eliminado');
+                });
 
             if ($idEmpresa) {
                 $prodQuery->where('p.id_empresa', $idEmpresa);
