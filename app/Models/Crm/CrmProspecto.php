@@ -59,4 +59,10 @@ class CrmProspecto extends Model
     {
         return $this->hasMany(CrmCalculo::class, 'id_prospecto');
     }
+
+    public function mensajesWhatsapp()
+    {
+        return $this->hasMany(CrmWhatsappMensaje::class, 'id_entidad')
+            ->where('tipo_entidad', 'PROSPECTO');
+    }
 }

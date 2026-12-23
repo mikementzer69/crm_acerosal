@@ -5,9 +5,9 @@
 @section('content')
 <div class="max-w-5xl mx-auto space-y-6"
      x-data="{
-        nombre: @js(old('nombre', '')),
-        whatsapp: @js(old('whatsapp', '')),
-        telefono: @js(old('telefono', '')),
+        nombre: @js(old('nombre', request('nombre', ''))),
+        whatsapp: @js(old('whatsapp', request('whatsapp', ''))),
+        telefono: @js(old('telefono', request('telefono', ''))),
         calculadoraAbierta: @js(!empty(old('calculo_items'))),
         avisoContactoRequerido: false,
         accionGuardado: 'completo',

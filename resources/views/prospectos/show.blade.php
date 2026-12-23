@@ -393,7 +393,14 @@
                 @endforelse
             </div>
 
-            <!-- SECCIÓN 2: BITÁCORA DE CONTACTOS E INTERACCIONES -->
+            <!-- SECCIÓN 2: HISTORIAL DE WHATSAPP -->
+            @include('whatsapp.partials.historial_card', [
+                'mensajes' => $mensajesWhatsapp,
+                'titulo' => 'Historial de WhatsApp',
+                'telefonoLink' => $prospecto->whatsapp ?: $prospecto->telefono,
+            ])
+
+            <!-- SECCIÓN 3: BITÁCORA DE CONTACTOS E INTERACCIONES -->
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 mb-4">
                     <div>

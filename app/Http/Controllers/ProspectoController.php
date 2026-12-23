@@ -15,6 +15,7 @@ use App\Models\Erp\Municipio;
 use App\Models\Erp\ClienteGiroNegocio;
 use App\Services\CalculoCrmService;
 use App\Services\SlaCalculatorService;
+use App\Services\WhatsappCrmService;
 use Illuminate\Support\Facades\DB;
 
 class ProspectoController extends Controller
@@ -224,6 +225,9 @@ class ProspectoController extends Controller
                 $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
             }
 
+            // Vincular retroactivamente cualquier mensaje previo de WhatsApp que haya entrado con este número
+            WhatsappCrmService::vincularMensajesAProspecto($prospecto);
+
             DB::commit();
 
             return redirect()->route('prospectos.show', $prospecto->id)
@@ -261,8 +265,9 @@ class ProspectoController extends Controller
         $giros = ClienteGiroNegocio::orderBy('descripcion')->take(100)->get();
         $departamentos = Departamento::orderBy('depto_nombre')->get();
         $familias = CalculoCrmService::obtenerFamiliasActivas();
+        $mensajesWhatsapp = WhatsappCrmService::obtenerMensajesDeProspecto($prospecto);
 
-        return view('prospectos.show', compact('prospecto', 'vendedores', 'talleres', 'giros', 'departamentos', 'familias'));
+        return view('prospectos.show', compact('prospecto', 'vendedores', 'talleres', 'giros', 'departamentos', 'familias', 'mensajesWhatsapp'));
     }
 
     /**
@@ -311,6 +316,8 @@ class ProspectoController extends Controller
             'acepta_boletin_tecnico' => $request->has('acepta_boletin_tecnico'),
             'notas' => $validated['notas'] ?? null,
         ]);
+
+        WhatsappCrmService::vincularMensajesAProspecto($prospecto);
 
         return redirect()->route('prospectos.show', $prospecto->id)
             ->with('success', 'Prospecto actualizado correctamente.');
@@ -393,6 +400,9 @@ class ProspectoController extends Controller
             CrmCalculo::where('id_prospecto', $prospecto->id)
                 ->whereNull('id_cliente')
                 ->update(['id_cliente' => $cliente->id_cliente]);
+
+            // Promover también los mensajes de WhatsApp del prospecto al nuevo Cliente ERP
+            WhatsappCrmService::vincularMensajesAClientePorConversion($prospecto, (int) $cliente->id_cliente);
 
             // Registrar la interacción de conversión en la bitácora
             CrmInteraccion::create([

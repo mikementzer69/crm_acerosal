@@ -11,6 +11,7 @@ use App\Http\Controllers\DemandaInsatisfechaController;
 use App\Http\Controllers\TareaSeguimientoController;
 use App\Http\Controllers\MetaVendedorController;
 use App\Http\Controllers\CalculadoraController;
+use App\Http\Controllers\WhatsappInboxController;
 
 // 1. Rutas de Autenticación (Públicas)
 Route::get('login', [AuthController::class, 'showLoginForm'])->name('login');
@@ -51,6 +52,10 @@ Route::middleware('auth')->group(function () {
 
     // Bitácora de Interacciones (Llamadas, WhatsApp y Visitas Diarias)
     Route::resource('interacciones', InteraccionController::class)->only(['index', 'create', 'store']);
+
+    // Bandeja de WhatsApp Recibidos (Solo lectura + vinculación a Prospectos/Clientes)
+    Route::get('whatsapp', [WhatsappInboxController::class, 'index'])->name('whatsapp.index');
+    Route::post('whatsapp/{telefono}/marcar-leido', [WhatsappInboxController::class, 'marcarLeido'])->name('whatsapp.marcar-leido');
 
     // Talleres Aliados (Alianzas Estratégicas y Marketing)
     Route::resource('talleres', TallerAliadoController::class)->only(['index', 'create', 'store']);

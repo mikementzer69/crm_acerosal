@@ -199,6 +199,13 @@
                 </div>
             @endif
 
+            <!-- Historial de WhatsApp del Cliente -->
+            @include('whatsapp.partials.historial_card', [
+                'mensajes' => $mensajesWhatsapp ?? collect(),
+                'titulo' => 'Mensajes de WhatsApp del Cliente',
+                'telefonoLink' => $cotizacion->cliente?->telefono,
+            ])
+
             <!-- Historial de Tareas y Seguimiento SLA -->
             <div class="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
                 <div class="flex items-center justify-between border-b border-slate-100 pb-3">

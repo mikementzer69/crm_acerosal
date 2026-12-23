@@ -33,4 +33,11 @@ class Cliente extends Model
     {
         return $this->hasMany(CrmTareaSeguimiento::class, 'id_cliente', 'id_cliente');
     }
+
+    // Mensajes de WhatsApp recibidos de este cliente
+    public function mensajesWhatsapp()
+    {
+        return $this->hasMany(\App\Models\Crm\CrmWhatsappMensaje::class, 'id_entidad', 'id_cliente')
+            ->where('tipo_entidad', 'CLIENTE');
+    }
 }

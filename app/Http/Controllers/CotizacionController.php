@@ -10,6 +10,7 @@ use App\Models\Crm\CrmTareaSeguimiento;
 use App\Models\Crm\CrmDemandaInsatisfecha;
 use App\Models\Crm\CrmInteraccion;
 use App\Services\SlaCalculatorService;
+use App\Services\WhatsappCrmService;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
@@ -136,8 +137,11 @@ class CotizacionController extends Controller
         ])->findOrFail($id);
 
         $vendedores = UsuarioErp::where('inactivo', 0)->orderBy('nombre')->get();
+        $mensajesWhatsapp = $cotizacion->cliente
+            ? WhatsappCrmService::obtenerMensajesDeCliente((int) $cotizacion->cliente->id_cliente, $cotizacion->cliente->telefono)
+            : collect();
 
-        return view('cotizaciones.show', compact('cotizacion', 'vendedores'));
+        return view('cotizaciones.show', compact('cotizacion', 'vendedores', 'mensajesWhatsapp'));
     }
 
     /**

@@ -127,6 +127,27 @@
                     <i class="fa-solid fa-clipboard-list w-5 mr-2 text-slate-400 {{ request()->routeIs('interacciones.*') ? 'text-brand-600' : '' }}"></i>
                     Bitácora de Contactos
                 </a>
+                @php
+                    $waNoLeidosNav = 0;
+                    try {
+                        if (\Illuminate\Support\Facades\Schema::hasTable('crm_whatsapp_mensajes')) {
+                            $waNoLeidosNav = \App\Models\Crm\CrmWhatsappMensaje::where('leido', false)->count();
+                        }
+                    } catch (\Throwable $e) {
+                        $waNoLeidosNav = 0;
+                    }
+                @endphp
+                <a href="{{ route('whatsapp.index') }}" class="flex items-center justify-between px-3 py-2.5 text-sm font-medium rounded-lg transition {{ request()->routeIs('whatsapp.*') ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                    <span class="flex items-center">
+                        <i class="fa-brands fa-whatsapp w-5 mr-2 text-emerald-500 text-base"></i>
+                        WhatsApp Recibidos
+                    </span>
+                    @if($waNoLeidosNav > 0)
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
+                            {{ $waNoLeidosNav > 99 ? '99+' : $waNoLeidosNav }}
+                        </span>
+                    @endif
+                </a>
                 <a href="{{ route('talleres.index') }}" class="flex items-center px-3 py-2.5 text-sm font-medium rounded-lg transition {{ request()->routeIs('talleres.*') ? 'bg-brand-50 text-brand-700 font-semibold' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                     <i class="fa-solid fa-wrench w-5 mr-2 text-slate-400 {{ request()->routeIs('talleres.*') ? 'text-brand-600' : '' }}"></i>
                     Talleres Aliados
