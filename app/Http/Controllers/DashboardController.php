@@ -11,6 +11,8 @@ use App\Models\Crm\CrmInteraccion;
 use App\Models\Crm\CrmTareaSeguimiento;
 use App\Models\Crm\CrmProspecto;
 use App\Models\Crm\CrmMetaVendedor;
+use App\Models\Crm\CrmAsueto;
+use App\Models\Erp\Cliente;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -21,8 +23,8 @@ class DashboardController extends Controller
      */
     public function index(Request $request)
     {
-        $mes = (int) $request->get('mes', Carbon::now()->month);
-        $anio = (int) $request->get('anio', Carbon::now()->year);
+        $mes = max(1, min(12, (int) $request->get('mes', Carbon::now()->month)));
+        $anio = max(2024, min(2035, (int) $request->get('anio', Carbon::now()->year)));
         $hoy = Carbon::today()->toDateString();
 
         // 1. Métricas Globales de Cotizaciones (Cierre y Conversión, excluyendo órdenes anuladas)
@@ -140,9 +142,275 @@ class DashboardController extends Controller
             ->whereMonth('updated_at', $mes)
             ->count();
 
+        // 6. Agenda / Calendario Interactivo Mensual y Actividades por Día (por rol de usuario)
+        $usuarioActual = auth()->user();
+        $esSupervisorAgenda = $usuarioActual && method_exists($usuarioActual, 'esSupervisorOAdmin')
+            ? $usuarioActual->esSupervisorOAdmin()
+            : false;
+
+        if (!$esSupervisorAgenda) {
+            $agendaVendedor = (string) ($usuarioActual?->id_usuario ?? '');
+            $idUsuarioFiltroAgenda = $usuarioActual?->id_usuario ? (int) $usuarioActual->id_usuario : null;
+        } else {
+            $agendaVendedor = (string) $request->get('agenda_vendedor', 'todos');
+            if ($agendaVendedor === 'mio' && $usuarioActual?->id_usuario) {
+                $idUsuarioFiltroAgenda = (int) $usuarioActual->id_usuario;
+            } elseif (ctype_digit($agendaVendedor)) {
+                $idUsuarioFiltroAgenda = (int) $agendaVendedor;
+            } else {
+                $agendaVendedor = 'todos';
+                $idUsuarioFiltroAgenda = null;
+            }
+        }
+
+        $inicioMes = Carbon::createFromDate($anio, $mes, 1)->startOfDay();
+        $diasEnMes = $inicioMes->daysInMonth;
+        $mesAntCarbon = $inicioMes->copy()->subMonth();
+        $mesSigCarbon = $inicioMes->copy()->addMonth();
+
+        $fechaReq = $request->get('fecha');
+        if ($fechaReq && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fechaReq)) {
+            $cReq = Carbon::parse($fechaReq);
+            $fechaSeleccionada = ($cReq->year === $anio && $cReq->month === $mes)
+                ? $cReq->toDateString()
+                : (($hoy >= $inicioMes->toDateString() && $hoy <= $inicioMes->copy()->endOfMonth()->toDateString()) ? $hoy : $inicioMes->toDateString());
+        } else {
+            $fechaSeleccionada = ($hoy >= $inicioMes->toDateString() && $hoy <= $inicioMes->copy()->endOfMonth()->toDateString())
+                ? $hoy
+                : $inicioMes->toDateString();
+        }
+
+        $asuetosMap = CrmAsueto::whereYear('fecha', $anio)
+            ->whereMonth('fecha', $mes)
+            ->get()
+            ->mapWithKeys(function ($a) {
+                return [Carbon::parse($a->fecha)->toDateString() => $a->descripcion];
+            });
+
+        $agendaDias = [];
+        for ($d = 1; $d <= $diasEnMes; $d++) {
+            $cDia = Carbon::createFromDate($anio, $mes, $d);
+            $fStr = $cDia->toDateString();
+            $agendaDias[$fStr] = [
+                'fecha' => $fStr,
+                'dia' => $d,
+                'es_hoy' => $fStr === $hoy,
+                'es_fin_semana' => $cDia->isWeekend(),
+                'titulo_largo' => mb_convert_case($cDia->locale('es')->translatedFormat('l, d \d\e F \d\e Y'), MB_CASE_TITLE, 'UTF-8'),
+                'asueto' => $asuetosMap[$fStr] ?? null,
+                'conteos' => [
+                    'vencidas' => 0,
+                    'pendientes' => 0,
+                    'completadas' => 0,
+                    'recontactos' => 0,
+                    'contactos_bitacora' => 0,
+                ],
+                'items' => [],
+            ];
+        }
+
+        $formatearTelefonoWa = function (?string $raw): ?string {
+            if (!$raw) {
+                return null;
+            }
+            $digitos = preg_replace('/\D/', '', $raw);
+            if (strlen($digitos) === 8) {
+                return '503' . $digitos;
+            }
+            return strlen($digitos) >= 10 ? $digitos : null;
+        };
+
+        $mapearTareaAgenda = function (CrmTareaSeguimiento $t) use ($hoy, $formatearTelefonoWa): array {
+            $fProg = Carbon::parse($t->fecha_programada)->toDateString();
+            $subtipo = $t->estado === 'COMPLETADA'
+                ? 'COMPLETADA'
+                : ($fProg < $hoy ? 'VENCIDA' : 'PENDIENTE');
+
+            $contactoNombre = $t->ordenDespacho?->cliente?->nombre
+                ?: ($t->cliente?->nombre
+                ?: ($t->prospecto?->nombre
+                ?: 'Recordatorio / Actividad interna'));
+
+            $rawTel = $t->prospecto?->whatsapp
+                ?: ($t->prospecto?->telefono
+                ?: ($t->cliente?->telefono
+                ?: ($t->ordenDespacho?->cliente?->telefono ?: null)));
+
+            return [
+                'id' => $t->id,
+                'origen' => 'TAREA',
+                'subtipo' => $subtipo,
+                'fecha_programada' => $fProg,
+                'fecha_corta' => Carbon::parse($t->fecha_programada)->format('d/m/Y'),
+                'medio' => $t->medio_contacto ?: 'LLAMADA',
+                'contacto' => $contactoNombre,
+                'numero_od' => $t->ordenDespacho?->numero_orden ?: '',
+                'url_detalle' => $t->id_orden_despacho
+                    ? route('cotizaciones.show', $t->id_orden_despacho)
+                    : ($t->id_prospecto ? route('prospectos.show', $t->id_prospecto) : null),
+                'etiqueta_vinculo' => $t->ordenDespacho
+                    ? $t->ordenDespacho->numero_orden
+                    : ($t->id_prospecto ? 'Prospecto' : ($t->id_cliente ? 'Cliente ERP' : 'Recordatorio')),
+                'telefono_wa' => $formatearTelefonoWa($rawTel),
+                'notas' => (string) ($t->notas ?? ''),
+                'vendedor' => $t->vendedorAsignado?->nombre_completo ?: ($t->vendedorAsignado?->username ?: 'Sin asignar'),
+                'resultado' => $t->resultado,
+                'atendido_a_tiempo' => $t->atendido_a_tiempo,
+                'puede_completar' => $t->estado === 'PENDIENTE',
+            ];
+        };
+
+        // 6.1 Tareas programadas dentro del mes visualizado
+        $tareasAgendaQuery = CrmTareaSeguimiento::whereYear('fecha_programada', $anio)
+            ->whereMonth('fecha_programada', $mes)
+            ->where('estado', '!=', 'CANCELADA')
+            ->with(['ordenDespacho.cliente', 'prospecto', 'cliente', 'vendedorAsignado']);
+
+        if ($idUsuarioFiltroAgenda) {
+            $tareasAgendaQuery->where(function ($q) use ($idUsuarioFiltroAgenda) {
+                $q->where('id_usuario_asignado', $idUsuarioFiltroAgenda)
+                  ->orWhere('id_usuario_delegado', $idUsuarioFiltroAgenda);
+            });
+        }
+
+        foreach ($tareasAgendaQuery->orderBy('id', 'asc')->get() as $t) {
+            $fProg = Carbon::parse($t->fecha_programada)->toDateString();
+            if (!isset($agendaDias[$fProg])) {
+                continue;
+            }
+            $item = $mapearTareaAgenda($t);
+            $agendaDias[$fProg]['items'][] = $item;
+
+            if ($item['subtipo'] === 'VENCIDA') {
+                $agendaDias[$fProg]['conteos']['vencidas']++;
+            } elseif ($item['subtipo'] === 'COMPLETADA') {
+                $agendaDias[$fProg]['conteos']['completadas']++;
+            } else {
+                $agendaDias[$fProg]['conteos']['pendientes']++;
+            }
+        }
+
+        // 6.2 Recontactos de cotizaciones perdidas programados en el mes
+        $recontactosQuery = CrmCotizacionSeguimiento::where('estado_crm', 'PERDIDA')
+            ->where('permite_recontacto', true)
+            ->whereNotNull('fecha_recontacto')
+            ->whereYear('fecha_recontacto', $anio)
+            ->whereMonth('fecha_recontacto', $mes)
+            ->with(['ordenDespacho.cliente', 'ordenDespacho.vendedor']);
+
+        if ($idUsuarioFiltroAgenda) {
+            $recontactosQuery->whereHas('ordenDespacho', function ($q) use ($idUsuarioFiltroAgenda) {
+                $q->where('id_usuario', $idUsuarioFiltroAgenda);
+            });
+        }
+
+        foreach ($recontactosQuery->get() as $rec) {
+            $fRec = Carbon::parse($rec->fecha_recontacto)->toDateString();
+            if (!isset($agendaDias[$fRec]) || !$rec->ordenDespacho) {
+                continue;
+            }
+            $cli = $rec->ordenDespacho->cliente;
+            $agendaDias[$fRec]['items'][] = [
+                'id' => 'rec-' . $rec->id,
+                'origen' => 'RECONTACTO',
+                'subtipo' => 'RECONTACTO',
+                'fecha_programada' => $fRec,
+                'fecha_corta' => Carbon::parse($rec->fecha_recontacto)->format('d/m/Y'),
+                'medio' => 'LLAMADA',
+                'contacto' => $cli?->nombre ?: 'Cliente ERP',
+                'numero_od' => $rec->ordenDespacho->numero_orden,
+                'url_detalle' => route('cotizaciones.show', $rec->id_orden_despacho),
+                'etiqueta_vinculo' => 'Recontacto ' . $rec->ordenDespacho->numero_orden,
+                'telefono_wa' => $formatearTelefonoWa($cli?->telefono),
+                'notas' => "Recontactar cliente (Motivo anterior: {$rec->motivo_perdida}). " . ($rec->detalle_motivo_perdida ?? ''),
+                'vendedor' => $rec->ordenDespacho->vendedor?->nombre_completo ?: 'Sin asignar',
+                'resultado' => null,
+                'atendido_a_tiempo' => null,
+                'puede_completar' => false,
+            ];
+            $agendaDias[$fRec]['conteos']['recontactos']++;
+        }
+
+        // 6.3 Conteo diario de bitácora de contactos registrados en el mes
+        $interaccionesConteoQuery = CrmInteraccion::whereYear('fecha_interaccion', $anio)
+            ->whereMonth('fecha_interaccion', $mes);
+
+        if ($idUsuarioFiltroAgenda) {
+            $interaccionesConteoQuery->where('id_usuario_cartera', $idUsuarioFiltroAgenda);
+        }
+
+        $conteosBitacoraPorDia = $interaccionesConteoQuery
+            ->select(DB::raw('DATE(fecha_interaccion) as dia'), DB::raw('COUNT(*) as total'))
+            ->groupBy(DB::raw('DATE(fecha_interaccion)'))
+            ->pluck('total', 'dia');
+
+        foreach ($conteosBitacoraPorDia as $diaStr => $totalBit) {
+            if (isset($agendaDias[$diaStr])) {
+                $agendaDias[$diaStr]['conteos']['contactos_bitacora'] = (int) $totalBit;
+            }
+        }
+
+        // 6.4 Tareas vencidas acumuladas (anteriores a hoy) para mostrarlas al abrir el día Hoy
+        $vencidasQuery = CrmTareaSeguimiento::where('estado', 'PENDIENTE')
+            ->whereDate('fecha_programada', '<', $hoy)
+            ->with(['ordenDespacho.cliente', 'prospecto', 'cliente', 'vendedorAsignado']);
+
+        if ($idUsuarioFiltroAgenda) {
+            $vencidasQuery->where(function ($q) use ($idUsuarioFiltroAgenda) {
+                $q->where('id_usuario_asignado', $idUsuarioFiltroAgenda)
+                  ->orWhere('id_usuario_delegado', $idUsuarioFiltroAgenda);
+            });
+        }
+
+        $tareasVencidasAnteriores = $vencidasQuery
+            ->orderBy('fecha_programada', 'asc')
+            ->take(15)
+            ->get()
+            ->map($mapearTareaAgenda)
+            ->values();
+
+        // 6.5 Construcción de celdas de cuadrícula mensual (Lunes = col 1 ... Domingo = col 7)
+        $blancosInicio = $inicioMes->dayOfWeekIso - 1;
+        $totalOcupadas = $blancosInicio + $diasEnMes;
+        $blancosFin = (7 - ($totalOcupadas % 7)) % 7;
+
+        $celdasCalendario = [];
+        for ($i = 0; $i < $blancosInicio; $i++) {
+            $celdasCalendario[] = null;
+        }
+        foreach ($agendaDias as $fStr => $datosDia) {
+            $celdasCalendario[] = $fStr;
+        }
+        for ($i = 0; $i < $blancosFin; $i++) {
+            $celdasCalendario[] = null;
+        }
+
+        $navAgenda = [
+            'nombre_mes' => mb_convert_case($inicioMes->locale('es')->monthName, MB_CASE_TITLE, 'UTF-8') . ' ' . $anio,
+            'ant_mes' => $mesAntCarbon->month,
+            'ant_anio' => $mesAntCarbon->year,
+            'sig_mes' => $mesSigCarbon->month,
+            'sig_anio' => $mesSigCarbon->year,
+            'hoy_fecha' => $hoy,
+            'hoy_mes' => Carbon::today()->month,
+            'hoy_anio' => Carbon::today()->year,
+        ];
+
+        $clientesAgenda = Cliente::orderBy('nombre')
+            ->select('id_cliente', 'codigo', 'nombre')
+            ->take(250)
+            ->get();
+
+        $prospectosAgenda = CrmProspecto::whereNotIn('estado', ['CONVERTIDO', 'DESCARTADO'])
+            ->orderBy('nombre')
+            ->select('id', 'nombre', 'empresa')
+            ->take(200)
+            ->get();
+
         return view('dashboard.index', compact(
             'mes',
             'anio',
+            'hoy',
             'montoCotizadoTotal',
             'totalCotizacionesEmitidas',
             'ganadasConteo',
@@ -156,7 +424,17 @@ class DashboardController extends Controller
             'topDemandaStock',
             'rendimientoVendedores',
             'prospectosNuevosMes',
-            'prospectosConvertidosMes'
+            'prospectosConvertidosMes',
+            'vendedores',
+            'esSupervisorAgenda',
+            'agendaVendedor',
+            'fechaSeleccionada',
+            'agendaDias',
+            'tareasVencidasAnteriores',
+            'celdasCalendario',
+            'navAgenda',
+            'clientesAgenda',
+            'prospectosAgenda'
         ));
     }
 }

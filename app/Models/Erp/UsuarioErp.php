@@ -56,6 +56,19 @@ class UsuarioErp extends Authenticatable
 
     public function esAdmin(): bool
     {
-        return in_array($this->id_rol, [1, 4]);
+        return in_array((int) $this->id_rol, [1, 4], true);
+    }
+
+    public function esSupervisorOAdmin(): bool
+    {
+        if ($this->esAdmin()) {
+            return true;
+        }
+
+        $rolNombre = mb_strtoupper((string) ($this->rol?->name ?? ''));
+
+        return str_contains($rolNombre, 'ADMIN')
+            || str_contains($rolNombre, 'SUPER')
+            || str_contains($rolNombre, 'GEREN');
     }
 }

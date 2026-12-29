@@ -75,5 +75,6 @@ Route::middleware('auth')->group(function () {
 
     // Motor de Tareas de Seguimiento y Control de SLA
     Route::get('tareas', [TareaSeguimientoController::class, 'index'])->name('tareas.index');
+    Route::post('tareas', [TareaSeguimientoController::class, 'store'])->name('tareas.store');
     Route::post('tareas/{id}/completar', [TareaSeguimientoController::class, 'completar'])->name('tareas.completar');
 });
