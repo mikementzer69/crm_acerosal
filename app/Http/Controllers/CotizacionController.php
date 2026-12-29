@@ -232,47 +232,15 @@ class CotizacionController extends Controller
     }
 
     /**
-     * Marcar cotización como GANADA / APROBADA PARA DESPACHO.
+     * La aprobación de despacho (que descuenta inventario físico, Kardex y DTE)
+     * es exclusiva del ERP. El CRM detecta automáticamente cuando pasa a FINALIZADA.
      */
     public function marcarGanada(Request $request, $id)
     {
         $cotizacion = OrdenDespacho::findOrFail($id);
 
-        DB::beginTransaction();
-        try {
-            // Actualizar estado en el ERP
-            $cotizacion->update(['estado' => 'FINALIZADA']);
-
-            // Actualizar en CRM
-            CrmCotizacionSeguimiento::updateOrInsert(
-                ['id_orden_despacho' => $cotizacion->id_orden_despacho],
-                [
-                    'estado_crm' => 'GANADA',
-                    'motivo_perdida' => null,
-                    'detalle_motivo_perdida' => null,
-                    'updated_at' => now(),
-                ]
-            );
-
-            // Cerrar tareas pendientes
-            CrmTareaSeguimiento::where('id_orden_despacho', $cotizacion->id_orden_despacho)
-                ->where('estado', 'PENDIENTE')
-                ->update([
-                    'estado' => 'COMPLETADA',
-                    'resultado' => 'VENTA_CERRADA',
-                    'fecha_ejecutada' => now(),
-                    'atendido_a_tiempo' => true,
-                    'notas' => 'Venta cerrada y aprobada para despacho.',
-                ]);
-
-            DB::commit();
-
-            return redirect()->route('cotizaciones.show', $cotizacion->id_orden_despacho)
-                ->with('success', "¡Excelente! La cotización {$cotizacion->numero_orden} fue marcada como GANADA / DESPACHO APROBADO.");
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Error al actualizar cotización: ' . $e->getMessage());
-        }
+        return redirect()->route('cotizaciones.show', $cotizacion->id_orden_despacho)
+            ->with('error', "La aprobación de despacho y descarga de inventario de {$cotizacion->numero_orden} debe procesarse directamente en el ERP. Al finalizarla en el ERP, el CRM la reflejará como GANADA automáticamente.");
     }
 
     /**

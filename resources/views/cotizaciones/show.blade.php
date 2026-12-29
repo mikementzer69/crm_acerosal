@@ -54,12 +54,10 @@
                     <i class="fa-solid fa-phone-volume mr-1.5"></i> Registrar Seguimiento SLA
                 </button>
 
-                <form method="POST" action="{{ route('cotizaciones.ganada', $cotizacion->id_orden_despacho) }}" onsubmit="return confirm('¿Aprobar despacho y marcar cotización como GANADA?');">
-                    @csrf
-                    <button type="submit" class="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">
-                        <i class="fa-solid fa-check-double mr-1.5"></i> Aprobar Despacho (Ganada)
-                    </button>
-                </form>
+                <span class="inline-flex items-center px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200"
+                      title="Convierta esta cotización a Orden de Despacho en el ERP para descontar inventario y generar Kardex/DTE. Se reflejará aquí como GANADA automáticamente.">
+                    <i class="fa-solid fa-truck-fast mr-1.5 text-emerald-600"></i> Aprobar despacho desde ERP
+                </span>
 
                 <button @click="modalPerdida = true" class="inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm transition">
                     <i class="fa-solid fa-ban mr-1.5"></i> Marcar Perdida
@@ -466,7 +464,7 @@
                             <option value="PIDE_DESCUENTO">Pide Descuento / Negociación de precio</option>
                             <option value="NO_CONTESTO">No Contestó (Volver a llamar)</option>
                             <option value="REPROGRAMADO">Reprogramado a petición del cliente</option>
-                            <option value="VENTA_CERRADA">Venta Cerrada (Va a pagar / autorizó)</option>
+                            <option value="VENTA_CERRADA">Cliente confirmó compra (Procesar despacho en ERP)</option>
                         </select>
                     </div>
                 </div>

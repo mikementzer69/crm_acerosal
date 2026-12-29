@@ -53,8 +53,9 @@ class CrmConfiguracionSeeder extends Seeder
             );
         }
 
-        // 2. Asuetos oficiales base de El Salvador
+        // 2. Asuetos oficiales base de El Salvador (2026 y 2027)
         $asuetos = [
+            // 2026
             ['fecha' => '2026-01-01', 'descripcion' => 'Año Nuevo'],
             ['fecha' => '2026-04-02', 'descripcion' => 'Jueves Santo'],
             ['fecha' => '2026-04-03', 'descripcion' => 'Viernes Santo'],
@@ -69,6 +70,21 @@ class CrmConfiguracionSeeder extends Seeder
             ['fecha' => '2026-09-15', 'descripcion' => 'Día de la Independencia'],
             ['fecha' => '2026-11-02', 'descripcion' => 'Día de los Fieles Difuntos'],
             ['fecha' => '2026-12-25', 'descripcion' => 'Navidad'],
+            // 2027
+            ['fecha' => '2027-01-01', 'descripcion' => 'Año Nuevo'],
+            ['fecha' => '2027-03-25', 'descripcion' => 'Jueves Santo'],
+            ['fecha' => '2027-03-26', 'descripcion' => 'Viernes Santo'],
+            ['fecha' => '2027-03-27', 'descripcion' => 'Sábado de Gloria'],
+            ['fecha' => '2027-05-01', 'descripcion' => 'Día Internacional del Trabajo'],
+            ['fecha' => '2027-05-10', 'descripcion' => 'Día de las Madres'],
+            ['fecha' => '2027-06-17', 'descripcion' => 'Día del Padre'],
+            ['fecha' => '2027-08-03', 'descripcion' => 'Fiestas Agostinas'],
+            ['fecha' => '2027-08-04', 'descripcion' => 'Fiestas Agostinas'],
+            ['fecha' => '2027-08-05', 'descripcion' => 'Fiestas Agostinas'],
+            ['fecha' => '2027-08-06', 'descripcion' => 'Fiesta Patronal del Divino Salvador del Mundo'],
+            ['fecha' => '2027-09-15', 'descripcion' => 'Día de la Independencia'],
+            ['fecha' => '2027-11-02', 'descripcion' => 'Día de los Fieles Difuntos'],
+            ['fecha' => '2027-12-25', 'descripcion' => 'Navidad'],
         ];
 
         foreach ($asuetos as $asueto) {

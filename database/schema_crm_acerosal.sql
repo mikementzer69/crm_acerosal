@@ -1,15 +1,36 @@
 -- ==============================================================================
--- SCRIPT SQL: ESTRUCTURA Y DATOS INICIALES DEL CRM ACEROS
--- Base de datos destino: acerosal (o la base de datos de producción de tu ERP)
--- Codificación: UTF-8 (utf8mb4_unicode_ci)
+-- SCRIPT SQL DE REINICIO Y CREACIÓN LIMPIA EN PRODUCCIÓN — CRM ACEROS (12 TABLAS)
+-- Base de datos destino: acerosal (mismo esquema del ERP)
+-- SEGURIDAD: ÚNICAMENTE elimina y recrea tablas con prefijo `crm_*`.
+--            NO modifica ni elimina ninguna tabla core del ERP.
 -- ==============================================================================
 
+SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
 
--- ------------------------------------------------------------------------------
--- 1. Tabla: crm_asuetos (Calendario de festivos salvadoreños para cálculo SLA)
--- ------------------------------------------------------------------------------
+-- ==============================================================================
+-- PASO 1: ELIMINACIÓN LIMPIA DE LAS 12 TABLAS DEL CRM (orden hijo -> padre)
+-- ==============================================================================
+DROP TABLE IF EXISTS `crm_calculos_detalle`;
+DROP TABLE IF EXISTS `crm_calculos`;
+DROP TABLE IF EXISTS `crm_whatsapp_mensajes`;
+DROP TABLE IF EXISTS `crm_tareas_seguimiento`;
+DROP TABLE IF EXISTS `crm_demanda_insatisfecha`;
+DROP TABLE IF EXISTS `crm_cotizacion_seguimiento`;
+DROP TABLE IF EXISTS `crm_interacciones`;
+DROP TABLE IF EXISTS `crm_metas_vendedores`;
+DROP TABLE IF EXISTS `crm_prospectos`;
+DROP TABLE IF EXISTS `crm_talleres_aliados`;
+DROP TABLE IF EXISTS `crm_configuracion`;
 DROP TABLE IF EXISTS `crm_asuetos`;
+
+-- ==============================================================================
+-- PASO 2: CREACIÓN DE LAS 12 TABLAS DEL CRM
+-- ==============================================================================
+
+-- ------------------------------------------------------------------------------
+-- 1. crm_asuetos (Calendario de festivos salvadoreños para cálculo SLA)
+-- ------------------------------------------------------------------------------
 CREATE TABLE `crm_asuetos` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `fecha` date NOT NULL,
@@ -21,9 +42,8 @@ CREATE TABLE `crm_asuetos` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 2. Tabla: crm_configuracion (Parámetros operativos del CRM)
+-- 2. crm_configuracion (Parámetros operativos del CRM)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_configuracion`;
 CREATE TABLE `crm_configuracion` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `clave` varchar(60) NOT NULL,
@@ -36,9 +56,8 @@ CREATE TABLE `crm_configuracion` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 3. Tabla: crm_talleres_aliados (Alianzas con talleres y marketing)
+-- 3. crm_talleres_aliados (Alianzas con talleres y marketing)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_talleres_aliados`;
 CREATE TABLE `crm_talleres_aliados` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `nombre_taller` varchar(150) NOT NULL,
@@ -63,9 +82,8 @@ CREATE TABLE `crm_talleres_aliados` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 4. Tabla: crm_prospectos (Leads ligeros pre-cotización)
+-- 4. crm_prospectos (Leads ligeros pre-cotización)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_prospectos`;
 CREATE TABLE `crm_prospectos` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `nombre` varchar(150) NOT NULL,
@@ -90,9 +108,8 @@ CREATE TABLE `crm_prospectos` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 5. Tabla: crm_interacciones (Bitácora de llamadas, visitas y WhatsApp)
+-- 5. crm_interacciones (Bitácora de llamadas, visitas y WhatsApp)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_interacciones`;
 CREATE TABLE `crm_interacciones` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `tipo_entidad` varchar(20) NOT NULL,
@@ -113,9 +130,8 @@ CREATE TABLE `crm_interacciones` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 6. Tabla: crm_cotizacion_seguimiento (Extensión de cotizaciones OD-XXXXXX)
+-- 6. crm_cotizacion_seguimiento (Extensión comercial de cotizaciones OD-XXXXXX)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_cotizacion_seguimiento`;
 CREATE TABLE `crm_cotizacion_seguimiento` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `id_orden_despacho` int(11) NOT NULL,
@@ -132,9 +148,8 @@ CREATE TABLE `crm_cotizacion_seguimiento` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 7. Tabla: crm_demanda_insatisfecha (Ventas perdidas por falta de stock/medidas)
+-- 7. crm_demanda_insatisfecha (Ventas perdidas por falta de stock/medidas)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_demanda_insatisfecha`;
 CREATE TABLE `crm_demanda_insatisfecha` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `id_orden_despacho` int(11) DEFAULT NULL,
@@ -162,9 +177,8 @@ CREATE TABLE `crm_demanda_insatisfecha` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 8. Tabla: crm_tareas_seguimiento (Motor de tareas y control de SLA)
+-- 8. crm_tareas_seguimiento (Motor de tareas y control de SLA)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_tareas_seguimiento`;
 CREATE TABLE `crm_tareas_seguimiento` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `id_orden_despacho` int(11) DEFAULT NULL,
@@ -191,9 +205,8 @@ CREATE TABLE `crm_tareas_seguimiento` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 9. Tabla: crm_metas_vendedores (Metas diarias y mensuales)
+-- 9. crm_metas_vendedores (Metas diarias y mensuales por vendedor)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_metas_vendedores`;
 CREATE TABLE `crm_metas_vendedores` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `id_usuario` int(11) NOT NULL,
@@ -210,9 +223,8 @@ CREATE TABLE `crm_metas_vendedores` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 10. Tabla: crm_calculos (Calculadora / Pre-cotizaciones del CRM)
+-- 10. crm_calculos (Pre-Cotizaciones rápidas de la Mini-Calculadora CRM)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_calculos`;
 CREATE TABLE `crm_calculos` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `codigo` varchar(30) NOT NULL,
@@ -242,9 +254,8 @@ CREATE TABLE `crm_calculos` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 11. Tabla: crm_calculos_detalle (Detalle de materiales calculados)
+-- 11. crm_calculos_detalle (Líneas de materiales y cortes de cada cálculo)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_calculos_detalle`;
 CREATE TABLE `crm_calculos_detalle` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `id_calculo` bigint(20) unsigned NOT NULL,
@@ -278,9 +289,8 @@ CREATE TABLE `crm_calculos_detalle` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------------------------
--- 12. Tabla: crm_whatsapp_mensajes (Historial de mensajes entrantes de WhatsApp)
+-- 12. crm_whatsapp_mensajes (Bandeja de mensajes entrantes vía Meta Webhook)
 -- ------------------------------------------------------------------------------
-DROP TABLE IF EXISTS `crm_whatsapp_mensajes`;
 CREATE TABLE `crm_whatsapp_mensajes` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `wamid` varchar(150) NOT NULL,
@@ -316,10 +326,28 @@ CREATE TABLE `crm_whatsapp_mensajes` (
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ==============================================================================
--- DATOS INICIALES: CONFIGURACIÓN BASE Y ASUETOS OFICIALES DE EL SALVADOR
+-- PASO 3: SINCRONIZAR HISTORIAL DE MIGRACIONES LARAVEL (SOLO LAS 5 DEL CRM)
+-- (Evita errores "Table already exists" si en el futuro se corre artisan migrate)
+-- ==============================================================================
+DELETE FROM `migrations` WHERE `migration` IN (
+  '2026_11_29_000001_create_crm_prospectos_y_talleres_tables',
+  '2026_11_29_000002_create_crm_cotizaciones_y_demanda_tables',
+  '2026_11_29_000003_create_crm_seguimiento_sla_y_metas_tables',
+  '2026_12_19_000004_create_crm_calculos_tables',
+  '2026_12_22_000005_create_crm_whatsapp_mensajes_table'
+);
+
+INSERT INTO `migrations` (`migration`, `batch`) VALUES
+  ('2026_11_29_000001_create_crm_prospectos_y_talleres_tables', 99),
+  ('2026_11_29_000002_create_crm_cotizaciones_y_demanda_tables', 99),
+  ('2026_11_29_000003_create_crm_seguimiento_sla_y_metas_tables', 99),
+  ('2026_12_19_000004_create_crm_calculos_tables', 99),
+  ('2026_12_22_000005_create_crm_whatsapp_mensajes_table', 99);
+
+-- ==============================================================================
+-- PASO 4: DATOS BASE OBLIGATORIOS (CONFIGURACIÓN Y ASUETOS 2026–2027)
 -- ==============================================================================
 
--- Configuraciones operativas del motor CRM
 INSERT INTO `crm_configuracion` (`clave`, `valor`, `descripcion`, `created_at`, `updated_at`) VALUES
 ('sla_dias_habiles_seguimiento', '3', 'Días hábiles por defecto para realizar seguimiento a una cotización en espera', NOW(), NOW()),
 ('monto_minimo_sla_seguimiento', '100.00', 'Monto mínimo en USD sin IVA para generar automáticamente tarea de seguimiento', NOW(), NOW()),
@@ -328,8 +356,8 @@ INSERT INTO `crm_configuracion` (`clave`, `valor`, `descripcion`, `created_at`, 
 ('meta_contactos_diarios_default', '30', 'Meta diaria predeterminada de llamadas y contactos por vendedor', NOW(), NOW())
 ON DUPLICATE KEY UPDATE `valor` = VALUES(`valor`), `updated_at` = NOW();
 
--- Asuetos oficiales de El Salvador para cálculo automático de días hábiles reales
 INSERT INTO `crm_asuetos` (`fecha`, `descripcion`, `created_at`, `updated_at`) VALUES
+-- 2026
 ('2026-01-01', 'Año Nuevo', NOW(), NOW()),
 ('2026-04-02', 'Jueves Santo', NOW(), NOW()),
 ('2026-04-03', 'Viernes Santo', NOW(), NOW()),
@@ -343,5 +371,20 @@ INSERT INTO `crm_asuetos` (`fecha`, `descripcion`, `created_at`, `updated_at`) V
 ('2026-08-06', 'Fiesta Patronal del Divino Salvador del Mundo', NOW(), NOW()),
 ('2026-09-15', 'Día de la Independencia', NOW(), NOW()),
 ('2026-11-02', 'Día de los Fieles Difuntos', NOW(), NOW()),
-('2026-12-25', 'Navidad', NOW(), NOW())
+('2026-12-25', 'Navidad', NOW(), NOW()),
+-- 2027
+('2027-01-01', 'Año Nuevo', NOW(), NOW()),
+('2027-03-25', 'Jueves Santo', NOW(), NOW()),
+('2027-03-26', 'Viernes Santo', NOW(), NOW()),
+('2027-03-27', 'Sábado de Gloria', NOW(), NOW()),
+('2027-05-01', 'Día Internacional del Trabajo', NOW(), NOW()),
+('2027-05-10', 'Día de las Madres', NOW(), NOW()),
+('2027-06-17', 'Día del Padre', NOW(), NOW()),
+('2027-08-03', 'Fiestas Agostinas', NOW(), NOW()),
+('2027-08-04', 'Fiestas Agostinas', NOW(), NOW()),
+('2027-08-05', 'Fiestas Agostinas', NOW(), NOW()),
+('2027-08-06', 'Fiesta Patronal del Divino Salvador del Mundo', NOW(), NOW()),
+('2027-09-15', 'Día de la Independencia', NOW(), NOW()),
+('2027-11-02', 'Día de los Fieles Difuntos', NOW(), NOW()),
+('2027-12-25', 'Navidad', NOW(), NOW())
 ON DUPLICATE KEY UPDATE `descripcion` = VALUES(`descripcion`), `updated_at` = NOW();

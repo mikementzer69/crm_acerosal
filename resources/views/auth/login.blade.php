@@ -36,15 +36,7 @@
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 </head>
-<body class="h-full flex items-center justify-center p-4 font-sans text-slate-800 antialiased bg-gradient-to-br from-slate-950 via-slate-900 to-steel-900"
-      x-data="{ 
-          loginInput: '{{ old('login', 'JALFARO') }}', 
-          passInput: '123456',
-          setCreds(u, p) {
-              this.loginInput = u;
-              this.passInput = p;
-          }
-      }">
+<body class="h-full flex items-center justify-center p-4 font-sans text-slate-800 antialiased bg-gradient-to-br from-slate-950 via-slate-900 to-steel-900">
 
     <div class="max-w-md w-full space-y-6">
 
@@ -96,8 +88,8 @@
                         <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 text-sm">
                             <i class="fa-solid fa-user"></i>
                         </span>
-                        <input type="text" name="login" x-model="loginInput" required autofocus
-                            placeholder="Ej: JALFARO o admin@acerosal.com"
+                        <input type="text" name="login" value="{{ old('login') }}" required autofocus autocomplete="username"
+                            placeholder="Usuario o correo del ERP"
                             class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-transparent transition">
                     </div>
                 </div>
@@ -113,7 +105,7 @@
                         <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-400 text-sm">
                             <i class="fa-solid fa-lock"></i>
                         </span>
-                        <input type="password" name="password" x-model="passInput" required
+                        <input type="password" name="password" required autocomplete="current-password"
                             placeholder="••••••••"
                             class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-transparent transition font-mono">
                     </div>
@@ -133,38 +125,6 @@
                     <i class="fa-solid fa-arrow-right text-xs"></i>
                 </button>
             </form>
-
-            <!-- Acceso Rápido / Cuentas del Equipo -->
-            <div class="pt-4 border-t border-slate-100 space-y-2">
-                <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 block text-center">
-                    Cuentas de demostración (Click para autocompletar):
-                </span>
-                <div class="grid grid-cols-2 gap-2 text-xs">
-                    <button type="button" @click="setCreds('JALFARO', '123456')" 
-                            class="p-2 rounded-lg bg-slate-50 hover:bg-brand-50 border border-slate-200 hover:border-brand-300 text-left transition">
-                        <div class="font-bold text-slate-800">Julio Alfaro</div>
-                        <div class="text-[10px] text-slate-400">Vendedor (Calle)</div>
-                    </button>
-
-                    <button type="button" @click="setCreds('KMARTINEZ', '123456')" 
-                            class="p-2 rounded-lg bg-slate-50 hover:bg-brand-50 border border-slate-200 hover:border-brand-300 text-left transition">
-                        <div class="font-bold text-slate-800">Karina Martínez</div>
-                        <div class="text-[10px] text-slate-400">Vendedora (Oficina)</div>
-                    </button>
-
-                    <button type="button" @click="setCreds('RHERNANDEZ', '123456')" 
-                            class="p-2 rounded-lg bg-slate-50 hover:bg-brand-50 border border-slate-200 hover:border-brand-300 text-left transition">
-                        <div class="font-bold text-slate-800">Rosmery Hernández</div>
-                        <div class="text-[10px] text-slate-400">Vendedora (Oficina)</div>
-                    </button>
-
-                    <button type="button" @click="setCreds('admin', '123456')" 
-                            class="p-2 rounded-lg bg-slate-50 hover:bg-brand-50 border border-slate-200 hover:border-brand-300 text-left transition">
-                        <div class="font-bold text-slate-800">Administrador</div>
-                        <div class="text-[10px] text-slate-400">Admin General</div>
-                    </button>
-                </div>
-            </div>
         </div>
 
         <!-- Footer -->

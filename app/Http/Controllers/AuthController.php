@@ -18,13 +18,7 @@ class AuthController extends Controller
             return redirect()->route('dashboard');
         }
 
-        // Obtener lista de vendedores activos para ayuda visual / demo
-        $usuariosDemo = UsuarioErp::where('inactivo', 0)
-            ->orderBy('nombre')
-            ->take(5)
-            ->get();
-
-        return view('auth.login', compact('usuariosDemo'));
+        return view('auth.login');
     }
 
     /**
