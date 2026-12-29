@@ -3,16 +3,143 @@
 @section('title', 'Nuevo Prospecto')
 
 @section('content')
+@php
+    $dupBloqueado = session('duplicado_bloqueado');
+@endphp
 <div class="max-w-5xl mx-auto space-y-6"
      x-data="{
         nombre: @js(old('nombre', request('nombre', ''))),
+        empresa: @js(old('empresa', '')),
         whatsapp: @js(old('whatsapp', request('whatsapp', ''))),
         telefono: @js(old('telefono', request('telefono', ''))),
+        correo: @js(old('correo', '')),
         calculadoraAbierta: @js(!empty(old('calculo_items'))),
         avisoContactoRequerido: false,
         accionGuardado: 'completo',
+        idClienteErpExistente: @js(old('id_cliente_erp_existente', '')),
+        idProspectoExistente: @js(old('id_prospecto_existente', '')),
+        etiquetaVinculoActivo: '',
+        forzarDuplicado: false,
+        buscandoDuplicados: false,
+        clientesEncontrados: [],
+        prospectosEncontrados: [],
+        _timerBusqueda: null,
+        _abortCtrl: null,
+        get tieneVinculoExistente() {
+            return Boolean(this.idClienteErpExistente || this.idProspectoExistente);
+        },
         get contactoMinimoListo() {
-            return this.nombre.trim().length >= 2 && (this.whatsapp.trim().length >= 4 || this.telefono.trim().length >= 4);
+            return this.tieneVinculoExistente || (this.nombre.trim().length >= 2 && (this.whatsapp.trim().length >= 4 || this.telefono.trim().length >= 4));
+        },
+        programarBusquedaDuplicados() {
+            if (this.contactoMinimoListo) {
+                this.avisoContactoRequerido = false;
+            }
+            if (this.tieneVinculoExistente) {
+                return;
+            }
+            clearTimeout(this._timerBusqueda);
+            this._timerBusqueda = setTimeout(() => this.ejecutarBusquedaDuplicados(), 350);
+        },
+        async ejecutarBusquedaDuplicados() {
+            const nom = this.nombre.trim();
+            const emp = this.empresa.trim();
+            const wa = this.whatsapp.replace(/\D/g, '');
+            const tel = this.telefono.replace(/\D/g, '');
+            const mail = this.correo.trim();
+
+            if (nom.length < 3 && emp.length < 3 && wa.length < 6 && tel.length < 6 && mail.length < 5) {
+                this.clientesEncontrados = [];
+                this.prospectosEncontrados = [];
+                return;
+            }
+
+            if (this._abortCtrl) {
+                this._abortCtrl.abort();
+            }
+            this._abortCtrl = new AbortController();
+            this.buscandoDuplicados = true;
+
+            try {
+                const params = new URLSearchParams({
+                    nombre: nom,
+                    empresa: emp,
+                    whatsapp: this.whatsapp.trim(),
+                    telefono: this.telefono.trim(),
+                    correo: mail
+                });
+                const res = await fetch(`{{ route('prospectos.verificar-duplicados') }}?${params.toString()}`, {
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    signal: this._abortCtrl.signal
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    this.clientesEncontrados = Array.isArray(data.clientes) ? data.clientes : [];
+                    this.prospectosEncontrados = Array.isArray(data.prospectos) ? data.prospectos : [];
+                }
+            } catch (e) {
+                if (e.name !== 'AbortError') {
+                    console.error(e);
+                }
+            } finally {
+                this.buscandoDuplicados = false;
+            }
+        },
+        seleccionarClienteErp(cli) {
+            if (cli.id_prospecto_vinculado) {
+                this.idProspectoExistente = cli.id_prospecto_vinculado;
+                this.idClienteErpExistente = '';
+            } else {
+                this.idClienteErpExistente = cli.id_cliente;
+                this.idProspectoExistente = '';
+            }
+            this.etiquetaVinculoActivo = `Cliente ERP [${cli.codigo}] ${cli.nombre}`;
+            if (!this.nombre.trim() || this.nombre.trim().length < 4) {
+                this.nombre = cli.contacto_principal || cli.nombre || '';
+            }
+            this.empresa = cli.nombre_comercial || cli.nombre || this.empresa;
+            if (!this.whatsapp.trim() && cli.telefono) {
+                this.whatsapp = cli.telefono;
+            }
+            if (!this.telefono.trim() && cli.telefono) {
+                this.telefono = cli.telefono;
+            }
+            if (!this.correo.trim() && cli.correo) {
+                this.correo = cli.correo;
+            }
+            this.clientesEncontrados = [];
+            this.prospectosEncontrados = [];
+            this.avisoContactoRequerido = false;
+        },
+        seleccionarProspectoExistente(p) {
+            this.idProspectoExistente = p.id;
+            this.idClienteErpExistente = '';
+            this.etiquetaVinculoActivo = `Expediente CRM: ${p.nombre}` + (p.codigo_cliente ? ` [${p.codigo_cliente}]` : '');
+            this.nombre = p.nombre || this.nombre;
+            if (p.empresa) this.empresa = p.empresa;
+            if (p.whatsapp) this.whatsapp = p.whatsapp;
+            if (p.telefono) this.telefono = p.telefono;
+            if (p.correo) this.correo = p.correo;
+            this.clientesEncontrados = [];
+            this.prospectosEncontrados = [];
+            this.avisoContactoRequerido = false;
+        },
+        desvincularExistente() {
+            this.idClienteErpExistente = '';
+            this.idProspectoExistente = '';
+            this.etiquetaVinculoActivo = '';
+            this.programarBusquedaDuplicados();
+        },
+        vincularDesdeBloqueo(tipo, id, titulo) {
+            if (tipo === 'CLIENTE') {
+                this.idClienteErpExistente = id;
+                this.idProspectoExistente = '';
+            } else {
+                this.idProspectoExistente = id;
+                this.idClienteErpExistente = '';
+            }
+            this.etiquetaVinculoActivo = titulo;
+            this.$nextTick(() => this.$refs.formProspecto.submit());
         },
         intentarAbrirCalculadora() {
             if (!this.contactoMinimoListo) {
@@ -63,6 +190,54 @@
     <form x-ref="formProspecto" method="POST" action="{{ route('prospectos.store') }}" class="space-y-6">
         @csrf
         <input type="hidden" name="accion_guardado" :value="accionGuardado">
+        <input type="hidden" name="id_cliente_erp_existente" :value="idClienteErpExistente">
+        <input type="hidden" name="id_prospecto_existente" :value="idProspectoExistente">
+
+        @if($dupBloqueado)
+            <!-- Candado Backend: Teléfono duplicado detectado al intentar guardar -->
+            <div class="rounded-2xl bg-amber-50 border-2 border-amber-400 p-5 shadow-md space-y-3">
+                <div class="flex items-start gap-3">
+                    <span class="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 text-base">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </span>
+                    <div class="space-y-1 text-xs">
+                        <h3 class="text-sm font-extrabold text-amber-950">
+                            ¡Contacto existente detectado! Evitemos duplicar el registro
+                        </h3>
+                        <p class="text-amber-900 leading-relaxed">
+                            El número de teléfono ingresado ya está registrado en
+                            <strong>{{ $dupBloqueado['tipo'] === 'CLIENTE' ? 'Clientes del ERP' : 'Prospectos del CRM' }}</strong> como:
+                            <strong class="underline">{{ $dupBloqueado['titulo'] }}</strong>
+                            @if(!empty($dupBloqueado['telefono'])) (Tel: {{ $dupBloqueado['telefono'] }}) @endif.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5 pl-0 sm:pl-12">
+                    <button type="button"
+                            @click="vincularDesdeBloqueo(@js($dupBloqueado['tipo']), @js($dupBloqueado['id']), @js($dupBloqueado['titulo']))"
+                            class="inline-flex items-center px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition">
+                        <i class="fa-solid fa-link mr-1.5"></i>
+                        Vincular gestión a {{ $dupBloqueado['titulo'] }} y guardar sin duplicar
+                    </button>
+
+                    @if(!empty($dupBloqueado['url']))
+                        <a href="{{ $dupBloqueado['url'] }}"
+                           class="inline-flex items-center px-3.5 py-2 rounded-xl bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold transition">
+                            <i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i> Abrir expediente existente
+                        </a>
+                    @endif
+                </div>
+
+                <div class="pl-0 sm:pl-12 pt-2 border-t border-amber-200/80">
+                    <label class="inline-flex items-center space-x-2 text-xs text-amber-900 cursor-pointer">
+                        <input type="checkbox" name="forzar_creacion_duplicado" value="1" x-model="forzarDuplicado"
+                               class="rounded border-amber-400 text-amber-600 focus:ring-amber-500">
+                        <span>Confirmar que es otra persona distinta (ej. otro comprador con el mismo PBX fijo de empresa) y crear contacto separado.</span>
+                    </label>
+                </div>
+            </div>
+        @endif
 
         <!-- Tarjeta 1: Datos Básicos del Contacto + Acciones Inmediatas (Guardar Rápido / Abrir Calculadora) -->
         <div class="bg-white p-5 sm:p-6 rounded-xl border border-slate-200 shadow-sm space-y-5">
@@ -78,11 +253,33 @@
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- Banner cuando ya se vinculó a un Cliente ERP o Prospecto existente -->
+                <div x-show="tieneVinculoExistente" x-cloak
+                     class="sm:col-span-2 rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                    <div class="flex items-center gap-2.5">
+                        <span class="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                            <i class="fa-solid fa-building-circle-check"></i>
+                        </span>
+                        <div>
+                            <div class="font-extrabold text-emerald-900">
+                                Vinculado a: <span x-text="etiquetaVinculoActivo || 'Contacto existente'"></span>
+                            </div>
+                            <p class="text-[11px] text-emerald-700">
+                                No se creará ningún contacto duplicado. Tu cálculo o nota de seguimiento quedará enlazada directamente a este registro.
+                            </p>
+                        </div>
+                    </div>
+                    <button type="button" @click="desvincularExistente()"
+                            class="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-[11px] transition">
+                        Cambiar / Crear nuevo
+                    </button>
+                </div>
+
                 <div class="sm:col-span-1">
                     <label class="block text-xs font-semibold text-slate-700 mb-1">
                         Nombre del Contacto <span class="text-rose-500">*</span>
                     </label>
-                    <input x-ref="inputNombre" type="text" name="nombre" x-model="nombre" @input="if(contactoMinimoListo) avisoContactoRequerido = false"
+                    <input x-ref="inputNombre" type="text" name="nombre" x-model="nombre" @input="programarBusquedaDuplicados()"
                         required placeholder="Ej: Ing. Mauricio Rivas"
                         class="w-full py-2 px-3 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600">
                 </div>
@@ -91,7 +288,7 @@
                     <label class="block text-xs font-semibold text-slate-700 mb-1">
                         Empresa / Taller / Negocio
                     </label>
-                    <input type="text" name="empresa" value="{{ old('empresa') }}" placeholder="Ej: Industrias Metálicas Rivas"
+                    <input type="text" name="empresa" x-model="empresa" @input="programarBusquedaDuplicados()" placeholder="Ej: Industrias Metálicas Rivas"
                         class="w-full py-2 px-3 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600">
                 </div>
 
@@ -103,7 +300,7 @@
                         <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 text-xs">
                             <i class="fa-brands fa-whatsapp text-emerald-500"></i>
                         </span>
-                        <input x-ref="inputWhatsapp" type="text" name="whatsapp" x-model="whatsapp" @input="if(contactoMinimoListo) avisoContactoRequerido = false"
+                        <input x-ref="inputWhatsapp" type="text" name="whatsapp" x-model="whatsapp" @input="programarBusquedaDuplicados()"
                             placeholder="7000-0000"
                             class="w-full pl-8 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600">
                     </div>
@@ -117,7 +314,7 @@
                         <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 text-xs">
                             <i class="fa-solid fa-phone text-slate-400"></i>
                         </span>
-                        <input type="text" name="telefono" x-model="telefono" @input="if(contactoMinimoListo) avisoContactoRequerido = false"
+                        <input type="text" name="telefono" x-model="telefono" @input="programarBusquedaDuplicados()"
                             placeholder="2200-0000"
                             class="w-full pl-8 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600">
                     </div>
@@ -127,8 +324,92 @@
                     <label class="block text-xs font-semibold text-slate-700 mb-1">
                         Correo Electrónico
                     </label>
-                    <input type="email" name="correo" value="{{ old('correo') }}" placeholder="contacto@empresa.com"
+                    <input type="email" name="correo" x-model="correo" @input="programarBusquedaDuplicados()" placeholder="contacto@empresa.com"
                         class="w-full py-2 px-3 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-600">
+                </div>
+
+                <!-- Detector en Vivo de Coincidencias en Clientes ERP y Prospectos CRM -->
+                <div x-show="!tieneVinculoExistente && (clientesEncontrados.length > 0 || prospectosEncontrados.length > 0)" x-cloak
+                     class="sm:col-span-2 rounded-xl bg-amber-50/90 border border-amber-300 p-4 space-y-3 shadow-sm">
+                    <div class="flex items-center justify-between text-xs">
+                        <span class="font-extrabold text-amber-900 flex items-center">
+                            <i class="fa-solid fa-magnifying-glass-chart text-amber-600 mr-1.5"></i>
+                            Coincidencias encontradas — ¿Es alguno de estos clientes o prospectos existentes?
+                        </span>
+                        <span x-show="buscandoDuplicados" class="text-[11px] text-amber-700">
+                            <i class="fa-solid fa-spinner fa-spin mr-1"></i> Buscando...
+                        </span>
+                    </div>
+
+                    <!-- Coincidencias en Clientes Formales del ERP -->
+                    <div x-show="clientesEncontrados.length > 0" class="space-y-2">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                            <i class="fa-solid fa-building mr-1"></i> Clientes registrados en el ERP (`clientes`)
+                        </div>
+                        <template x-for="cli in clientesEncontrados" :key="'cli-' + cli.id_cliente">
+                            <div class="p-3 rounded-lg bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold text-[10px]"
+                                              x-text="cli.codigo"></span>
+                                        <span class="font-bold text-slate-900" x-text="cli.nombre"></span>
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                        <span x-show="cli.telefono"><i class="fa-solid fa-phone text-[9px] mr-1"></i><span x-text="cli.telefono"></span></span>
+                                        <span x-show="cli.nrc">NRC: <strong x-text="cli.nrc"></strong></span>
+                                        <span x-show="cli.contacto_principal">Contacto: <span x-text="cli.contacto_principal"></span></span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button type="button" @click="seleccionarClienteErp(cli)"
+                                            class="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition">
+                                        <i class="fa-solid fa-check mr-1.5"></i> Usar este Cliente ERP
+                                    </button>
+                                    <template x-if="cli.url_expediente">
+                                        <a :href="cli.url_expediente"
+                                           class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition">
+                                            Ver ficha &rarr;
+                                        </a>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <!-- Coincidencias en Prospectos del CRM -->
+                    <div x-show="prospectosEncontrados.length > 0" class="space-y-2">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                            <i class="fa-solid fa-users mr-1"></i> Prospectos ya registrados en el CRM
+                        </div>
+                        <template x-for="pros in prospectosEncontrados" :key="'pros-' + pros.id">
+                            <div class="p-3 rounded-lg bg-white border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm">
+                                <div class="min-w-0">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="font-bold text-slate-900" x-text="pros.nombre"></span>
+                                        <span x-show="pros.empresa" class="text-slate-500" x-text="'• ' + pros.empresa"></span>
+                                        <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]" x-text="pros.estado"></span>
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-3">
+                                        <span x-show="pros.whatsapp || pros.telefono">
+                                            <i class="fa-brands fa-whatsapp text-emerald-500 mr-1"></i>
+                                            <span x-text="pros.whatsapp || pros.telefono"></span>
+                                        </span>
+                                        <span>Cartera: <strong x-text="pros.vendedor"></strong></span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button type="button" @click="seleccionarProspectoExistente(pros)"
+                                            class="inline-flex items-center px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm transition">
+                                        <i class="fa-solid fa-link mr-1.5"></i> Cotizar / Registrar aquí
+                                    </button>
+                                    <a :href="pros.url_show"
+                                       class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition">
+                                        Abrir ficha &rarr;
+                                    </a>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
                 </div>
             </div>
 
@@ -310,7 +591,8 @@
             </a>
             <button type="submit" @click="accionGuardado = 'completo'"
                 class="px-6 py-2.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-md transition">
-                <i class="fa-solid fa-floppy-disk mr-2"></i> Guardar Prospecto
+                <i class="fa-solid fa-floppy-disk mr-2"></i>
+                <span x-text="tieneVinculoExistente ? 'Guardar Gestión en Contacto Existente' : 'Guardar Prospecto'"></span>
             </button>
         </div>
     </form>

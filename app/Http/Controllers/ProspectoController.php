@@ -82,6 +82,150 @@ class ProspectoController extends Controller
     }
 
     /**
+     * Limpia un teléfono dejando los últimos 8 dígitos locales (El Salvador) para comparación flexible.
+     */
+    private function normalizarTelefonoBusqueda(?string $valor): string
+    {
+        $digitos = preg_replace('/\D/', '', (string) $valor);
+        if (strlen($digitos) > 8 && str_starts_with($digitos, '503')) {
+            $digitos = substr($digitos, 3);
+        }
+        return strlen($digitos) > 8 ? substr($digitos, -8) : $digitos;
+    }
+
+    /**
+     * Expresión SQL compatible con MySQL y MariaDB para limpiar guiones/espacios/prefijos de teléfono.
+     */
+    private function sqlTelefonoLimpio(string $columna): string
+    {
+        return "RIGHT(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE({$columna}, ''), '-', ''), ' ', ''), '+', ''), '(', ''), ')', ''), 8)";
+    }
+
+    /**
+     * Buscador AJAX en tiempo real contra `clientes` (ERP) y `crm_prospectos` para evitar duplicados.
+     */
+    public function verificarDuplicados(Request $request)
+    {
+        $nombre = trim((string) $request->get('nombre', ''));
+        $empresa = trim((string) $request->get('empresa', ''));
+        $correo = trim((string) $request->get('correo', ''));
+        $telWa = $this->normalizarTelefonoBusqueda($request->get('whatsapp'));
+        $telFijo = $this->normalizarTelefonoBusqueda($request->get('telefono'));
+
+        $telefonosValidos = array_values(array_unique(array_filter(
+            [$telWa, $telFijo],
+            fn ($t) => strlen($t) >= 6
+        )));
+
+        $tieneCriterioTexto = mb_strlen($nombre) >= 3 || mb_strlen($empresa) >= 3 || mb_strlen($correo) >= 5;
+
+        if (empty($telefonosValidos) && !$tieneCriterioTexto) {
+            return response()->json(['clientes' => [], 'prospectos' => []]);
+        }
+
+        // 1. Buscar coincidencias en `clientes` (ERP)
+        $clientesErp = Cliente::query()
+            ->where(function ($q) use ($nombre, $empresa, $correo, $telefonosValidos) {
+                foreach ($telefonosValidos as $tel) {
+                    if (strlen($tel) === 8) {
+                        $q->orWhereRaw($this->sqlTelefonoLimpio('telefono') . ' = ?', [$tel]);
+                    } else {
+                        $q->orWhereRaw($this->sqlTelefonoLimpio('telefono') . ' LIKE ?', ["%{$tel}%"]);
+                    }
+                }
+                if (mb_strlen($correo) >= 5) {
+                    $q->orWhere('correo', 'LIKE', "%{$correo}%");
+                }
+                if (mb_strlen($nombre) >= 3) {
+                    $q->orWhere('nombre', 'LIKE', "%{$nombre}%")
+                      ->orWhere('nombre_comercial', 'LIKE', "%{$nombre}%")
+                      ->orWhere('contacto_principal', 'LIKE', "%{$nombre}%");
+                }
+                if (mb_strlen($empresa) >= 3) {
+                    $q->orWhere('nombre', 'LIKE', "%{$empresa}%")
+                      ->orWhere('nombre_comercial', 'LIKE', "%{$empresa}%");
+                }
+            })
+            ->orderByDesc('id_cliente')
+            ->take(5)
+            ->get(['id_cliente', 'codigo', 'nombre', 'nombre_comercial', 'contacto_principal', 'telefono', 'correo', 'nrc', 'nit', 'tipo_cliente']);
+
+        $idsClientesEncontrados = $clientesErp->pluck('id_cliente')->all();
+        $expedientesPorCliente = !empty($idsClientesEncontrados)
+            ? CrmProspecto::whereIn('id_cliente_convertido', $idsClientesEncontrados)->pluck('id', 'id_cliente_convertido')
+            : collect();
+
+        $clientesPayload = $clientesErp->map(function ($c) use ($expedientesPorCliente) {
+            $idExp = $expedientesPorCliente[$c->id_cliente] ?? null;
+            return [
+                'id_cliente' => $c->id_cliente,
+                'codigo' => $c->codigo ?: ('ID-' . $c->id_cliente),
+                'nombre' => $c->nombre,
+                'nombre_comercial' => $c->nombre_comercial,
+                'contacto_principal' => $c->contacto_principal,
+                'telefono' => $c->telefono,
+                'correo' => $c->correo,
+                'nrc' => $c->nrc,
+                'nit' => $c->nit,
+                'tipo_cliente' => $c->tipo_cliente,
+                'id_prospecto_vinculado' => $idExp,
+                'url_expediente' => $idExp ? route('prospectos.show', $idExp) : null,
+            ];
+        })->values();
+
+        // 2. Buscar coincidencias en `crm_prospectos` (excluyendo los que ya salieron arriba como cliente convertido)
+        $prospectosCrm = CrmProspecto::with(['vendedorAsignado', 'clienteConvertido'])
+            ->when($expedientesPorCliente->isNotEmpty(), function ($q) use ($expedientesPorCliente) {
+                $q->whereNotIn('id', $expedientesPorCliente->values()->all());
+            })
+            ->where(function ($q) use ($nombre, $empresa, $correo, $telefonosValidos) {
+                foreach ($telefonosValidos as $tel) {
+                    if (strlen($tel) === 8) {
+                        $q->orWhereRaw($this->sqlTelefonoLimpio('whatsapp') . ' = ?', [$tel])
+                          ->orWhereRaw($this->sqlTelefonoLimpio('telefono') . ' = ?', [$tel]);
+                    } else {
+                        $q->orWhereRaw($this->sqlTelefonoLimpio('whatsapp') . ' LIKE ?', ["%{$tel}%"])
+                          ->orWhereRaw($this->sqlTelefonoLimpio('telefono') . ' LIKE ?', ["%{$tel}%"]);
+                    }
+                }
+                if (mb_strlen($correo) >= 5) {
+                    $q->orWhere('correo', 'LIKE', "%{$correo}%");
+                }
+                if (mb_strlen($nombre) >= 3) {
+                    $q->orWhere('nombre', 'LIKE', "%{$nombre}%")
+                      ->orWhere('empresa', 'LIKE', "%{$nombre}%");
+                }
+                if (mb_strlen($empresa) >= 3) {
+                    $q->orWhere('empresa', 'LIKE', "%{$empresa}%")
+                      ->orWhere('nombre', 'LIKE', "%{$empresa}%");
+                }
+            })
+            ->orderByDesc('updated_at')
+            ->take(5)
+            ->get();
+
+        $prospectosPayload = $prospectosCrm->map(function ($p) {
+            return [
+                'id' => $p->id,
+                'nombre' => $p->nombre,
+                'empresa' => $p->empresa,
+                'whatsapp' => $p->whatsapp,
+                'telefono' => $p->telefono,
+                'correo' => $p->correo,
+                'estado' => $p->estado,
+                'codigo_cliente' => $p->clienteConvertido?->codigo,
+                'vendedor' => $p->vendedorAsignado?->nombre_completo ?: ($p->vendedorAsignado?->username ?: 'Sin asignar'),
+                'url_show' => route('prospectos.show', $p->id),
+            ];
+        })->values();
+
+        return response()->json([
+            'clientes' => $clientesPayload,
+            'prospectos' => $prospectosPayload,
+        ]);
+    }
+
+    /**
      * Almacenar nuevo prospecto ligero, contacto rápido y/o cálculo de materiales con seguimiento SLA.
      */
     public function store(Request $request)
@@ -106,6 +250,9 @@ class ProspectoController extends Controller
             'calculo_motivo_precio' => 'nullable|string|max:50',
             'crear_seguimiento_calculo' => 'nullable|boolean',
             'dias_seguimiento_calculo' => 'nullable|integer|min:1|max:30',
+            'id_cliente_erp_existente' => 'nullable|integer|exists:clientes,id_cliente',
+            'id_prospecto_existente' => 'nullable|integer|exists:crm_prospectos,id',
+            'forzar_creacion_duplicado' => 'nullable|boolean',
         ], [
             'telefono.required_without' => 'Debe registrar al menos un número de WhatsApp o Teléfono del contacto.',
             'whatsapp.required_without' => 'Debe registrar al menos un número de WhatsApp o Teléfono del contacto.',
@@ -126,23 +273,103 @@ class ProspectoController extends Controller
         $canalBitacora = $canalAdq === 'VISITA' ? 'VISITA_CALLE' : ($canalAdq === 'LLAMADA' ? 'LLAMADA_ENTRANTE' : 'WHATSAPP');
         $esGuardadoRapido = ($validated['accion_guardado'] ?? '') === 'contacto_rapido';
 
+        $idClienteExistente = !empty($validated['id_cliente_erp_existente']) ? (int) $validated['id_cliente_erp_existente'] : null;
+        $idProspectoExistente = !empty($validated['id_prospecto_existente']) ? (int) $validated['id_prospecto_existente'] : null;
+
+        // Candado anti-duplicados en Backend (si no seleccionó un cliente/prospecto existente ni confirmó forzar)
+        if (!$idClienteExistente && !$idProspectoExistente && !$request->boolean('forzar_creacion_duplicado')) {
+            $tels8 = array_values(array_unique(array_filter([
+                $this->normalizarTelefonoBusqueda($validated['whatsapp'] ?? null),
+                $this->normalizarTelefonoBusqueda($validated['telefono'] ?? null),
+            ], fn ($t) => strlen($t) === 8)));
+
+            if (!empty($tels8)) {
+                // 1) Revisar si el teléfono ya pertenece a un Prospecto en el CRM
+                $prospectoDuplicado = CrmProspecto::with('clienteConvertido')
+                    ->where(function ($q) use ($tels8) {
+                        foreach ($tels8 as $t8) {
+                            $q->orWhereRaw($this->sqlTelefonoLimpio('whatsapp') . ' = ?', [$t8])
+                              ->orWhereRaw($this->sqlTelefonoLimpio('telefono') . ' = ?', [$t8]);
+                        }
+                    })
+                    ->first();
+
+                if ($prospectoDuplicado) {
+                    return back()->withInput()->with('duplicado_bloqueado', [
+                        'tipo' => 'PROSPECTO',
+                        'id' => $prospectoDuplicado->id,
+                        'titulo' => $prospectoDuplicado->nombre . ($prospectoDuplicado->empresa ? " ({$prospectoDuplicado->empresa})" : ''),
+                        'telefono' => $prospectoDuplicado->whatsapp ?: $prospectoDuplicado->telefono,
+                        'codigo_erp' => $prospectoDuplicado->clienteConvertido?->codigo,
+                        'url' => route('prospectos.show', $prospectoDuplicado->id),
+                    ]);
+                }
+
+                // 2) Revisar si el teléfono ya pertenece a un Cliente formal del ERP
+                $clienteDuplicado = Cliente::where(function ($q) use ($tels8) {
+                    foreach ($tels8 as $t8) {
+                        $q->orWhereRaw($this->sqlTelefonoLimpio('telefono') . ' = ?', [$t8]);
+                    }
+                })->first();
+
+                if ($clienteDuplicado) {
+                    return back()->withInput()->with('duplicado_bloqueado', [
+                        'tipo' => 'CLIENTE',
+                        'id' => $clienteDuplicado->id_cliente,
+                        'titulo' => '[' . ($clienteDuplicado->codigo ?: $clienteDuplicado->id_cliente) . '] ' . $clienteDuplicado->nombre,
+                        'telefono' => $clienteDuplicado->telefono,
+                        'codigo_erp' => $clienteDuplicado->codigo,
+                        'url' => null,
+                    ]);
+                }
+            }
+        }
+
         DB::beginTransaction();
         try {
-            $prospecto = CrmProspecto::create([
-                'nombre' => $validated['nombre'],
-                'empresa' => $validated['empresa'] ?? null,
-                'telefono' => $validated['telefono'] ?? null,
-                'whatsapp' => $validated['whatsapp'] ?? null,
-                'correo' => $validated['correo'] ?? null,
-                'canal_adquisicion' => $canalAdq,
-                'id_taller_referente' => $validated['id_taller_referente'] ?? null,
-                'id_usuario_asignado' => $idCartera,
-                'acepta_boletin_tecnico' => $request->has('acepta_boletin_tecnico'),
-                'estado' => 'NUEVO',
-                'notas' => $validated['notas'] ?? null,
-            ]);
+            // Resolver la entidad: Prospecto existente, Cliente ERP existente (sin duplicar), o Prospecto nuevo
+            if ($idProspectoExistente) {
+                $prospecto = CrmProspecto::findOrFail($idProspectoExistente);
+                $mensajeExito = "Gestión agregada al expediente existente de {$prospecto->nombre} (sin duplicar contacto).";
+            } elseif ($idClienteExistente) {
+                $clienteErp = Cliente::findOrFail($idClienteExistente);
+                $prospecto = CrmProspecto::where('id_cliente_convertido', $clienteErp->id_cliente)->first();
 
-            $mensajeExito = "Prospecto {$prospecto->nombre} registrado correctamente.";
+                if (!$prospecto) {
+                    $prospecto = CrmProspecto::create([
+                        'nombre' => $validated['nombre'] ?: ($clienteErp->contacto_principal ?: $clienteErp->nombre),
+                        'empresa' => $validated['empresa'] ?? ($clienteErp->nombre_comercial ?: $clienteErp->nombre),
+                        'telefono' => $validated['telefono'] ?? $clienteErp->telefono,
+                        'whatsapp' => $validated['whatsapp'] ?? $clienteErp->telefono,
+                        'correo' => $validated['correo'] ?? $clienteErp->correo,
+                        'canal_adquisicion' => $canalAdq,
+                        'id_taller_referente' => $validated['id_taller_referente'] ?? null,
+                        'id_usuario_asignado' => $idCartera,
+                        'acepta_boletin_tecnico' => $request->has('acepta_boletin_tecnico'),
+                        'estado' => 'CONVERTIDO',
+                        'id_cliente_convertido' => $clienteErp->id_cliente,
+                        'notas' => $validated['notas'] ?? ('Expediente CRM vinculado al Cliente ERP existente [' . ($clienteErp->codigo ?: $clienteErp->id_cliente) . ']'),
+                    ]);
+                }
+
+                $mensajeExito = "Gestión vinculada directamente al Cliente ERP [{$clienteErp->codigo}] {$clienteErp->nombre} (sin duplicar cliente).";
+            } else {
+                $prospecto = CrmProspecto::create([
+                    'nombre' => $validated['nombre'],
+                    'empresa' => $validated['empresa'] ?? null,
+                    'telefono' => $validated['telefono'] ?? null,
+                    'whatsapp' => $validated['whatsapp'] ?? null,
+                    'correo' => $validated['correo'] ?? null,
+                    'canal_adquisicion' => $canalAdq,
+                    'id_taller_referente' => $validated['id_taller_referente'] ?? null,
+                    'id_usuario_asignado' => $idCartera,
+                    'acepta_boletin_tecnico' => $request->has('acepta_boletin_tecnico'),
+                    'estado' => 'NUEVO',
+                    'notas' => $validated['notas'] ?? null,
+                ]);
+
+                $mensajeExito = "Prospecto {$prospecto->nombre} registrado correctamente.";
+            }
 
             // Caso A: Viene con líneas calculadas en la Mini-Calculadora
             if (!empty($itemsCalculo)) {
@@ -186,16 +413,19 @@ class ProspectoController extends Controller
 
                 CrmTareaSeguimiento::create([
                     'id_prospecto' => $prospecto->id,
+                    'id_cliente' => $prospecto->id_cliente_convertido ?: null,
                     'id_usuario_asignado' => $idCartera,
                     'id_usuario_delegado' => $idDigitador,
                     'fecha_programada' => $fechaSla->toDateString(),
                     'medio_contacto' => !empty($prospecto->whatsapp) ? 'WHATSAPP' : 'LLAMADA',
                     'estado' => 'PENDIENTE',
-                    'notas' => 'Contactar al prospecto capturado en registro rápido para levantar requerimiento y medidas.',
+                    'notas' => 'Contactar al contacto capturado en registro rápido para levantar requerimiento y medidas.',
                 ]);
 
-                $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
-                $mensajeExito = "Contacto {$prospecto->nombre} guardado rápidamente con tarea de seguimiento para el {$fechaSla->format('d/m/Y')}.";
+                if ($prospecto->estado !== 'CONVERTIDO') {
+                    $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
+                }
+                $mensajeExito = "Contacto {$prospecto->nombre} guardado con tarea de seguimiento para el {$fechaSla->format('d/m/Y')}.";
             }
             // Caso C: Registro estándar con detalle opcional de primer contacto
             elseif (!empty($validated['primer_contacto_detalle'])) {
@@ -214,6 +444,7 @@ class ProspectoController extends Controller
                 $fechaSla = SlaCalculatorService::calcularFechaSla(now(), 3);
                 CrmTareaSeguimiento::create([
                     'id_prospecto' => $prospecto->id,
+                    'id_cliente' => $prospecto->id_cliente_convertido ?: null,
                     'id_usuario_asignado' => $idCartera,
                     'id_usuario_delegado' => $idDigitador,
                     'fecha_programada' => $fechaSla->toDateString(),
@@ -222,7 +453,25 @@ class ProspectoController extends Controller
                     'notas' => 'Dar seguimiento a solicitud inicial: ' . mb_substr($validated['primer_contacto_detalle'], 0, 180),
                 ]);
 
-                $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
+                if ($prospecto->estado !== 'CONVERTIDO') {
+                    $prospecto->update(['estado' => 'EN_SEGUIMIENTO']);
+                }
+            }
+            // Caso D: Se vinculó a un Cliente ERP o Prospecto existente con nota general
+            elseif ($idClienteExistente || $idProspectoExistente) {
+                CrmInteraccion::create([
+                    'tipo_entidad' => 'PROSPECTO',
+                    'id_entidad' => $prospecto->id,
+                    'id_usuario_cartera' => $idCartera,
+                    'id_usuario_registro' => $idDigitador,
+                    'canal' => $canalBitacora,
+                    'asunto' => $validated['primer_contacto_asunto'] ?? 'Nuevo contacto de cliente / prospecto existente',
+                    'detalle' => !empty($validated['notas'])
+                        ? $validated['notas']
+                        : 'Contacto atendido y vinculado a su expediente existente sin duplicar registro.',
+                    'fecha_interaccion' => now(),
+                    'requiere_seguimiento' => false,
+                ]);
             }
 
             // Vincular retroactivamente cualquier mensaje previo de WhatsApp que haya entrado con este número
@@ -353,6 +602,30 @@ class ProspectoController extends Controller
 
         DB::beginTransaction();
         try {
+            // Verificar que no exista ya un cliente en el ERP con el mismo NRC, NIT o DUI para no duplicarlo
+            $nrcLimpio = !empty($validated['nrc']) ? preg_replace('/[^0-9]/', '', $validated['nrc']) : '';
+            $nitLimpio = !empty($validated['nit']) ? preg_replace('/[^0-9]/', '', $validated['nit']) : '';
+            $duiLimpio = !empty($validated['dui']) ? preg_replace('/[^0-9]/', '', $validated['dui']) : '';
+
+            if ($nrcLimpio !== '' || $nitLimpio !== '' || $duiLimpio !== '') {
+                $clienteFiscalExistente = Cliente::where(function ($q) use ($nrcLimpio, $nitLimpio, $duiLimpio) {
+                    if ($nrcLimpio !== '') {
+                        $q->orWhereRaw("REPLACE(REPLACE(COALESCE(nrc, ''), '-', ''), ' ', '') = ?", [$nrcLimpio]);
+                    }
+                    if ($nitLimpio !== '') {
+                        $q->orWhereRaw("REPLACE(REPLACE(COALESCE(nit, ''), '-', ''), ' ', '') = ?", [$nitLimpio]);
+                    }
+                    if ($duiLimpio !== '') {
+                        $q->orWhereRaw("REPLACE(REPLACE(COALESCE(dui, ''), '-', ''), ' ', '') = ?", [$duiLimpio]);
+                    }
+                })->first();
+
+                if ($clienteFiscalExistente) {
+                    DB::rollBack();
+                    return back()->with('error', "Ya existe un cliente en el ERP con ese NRC/NIT/DUI: [{$clienteFiscalExistente->codigo}] {$clienteFiscalExistente->nombre}. No se creó un registro duplicado.");
+                }
+            }
+
             // Generar correlativo automático para el cliente en el ERP (ej: CLI-J006 o CLI-N006)
             $prefijo = $validated['tipo_cliente'] === 'JURIDICO' ? 'CLI-J' : 'CLI-N';
             $ultimoCodigo = DB::table('clientes')

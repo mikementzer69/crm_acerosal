@@ -34,6 +34,8 @@ Route::middleware('auth')->group(function () {
     Route::post('metas', [MetaVendedorController::class, 'store'])->name('metas.store');
 
     // Módulo 1: Prospectos (Leads) y Gestión Pre-Cotización
+    Route::get('prospectos/verificar-duplicados', [ProspectoController::class, 'verificarDuplicados'])
+        ->name('prospectos.verificar-duplicados');
     Route::resource('prospectos', ProspectoController::class);
     Route::post('prospectos/{id}/convertir-cliente', [ProspectoController::class, 'convertirACliente'])
         ->name('prospectos.convertir');
